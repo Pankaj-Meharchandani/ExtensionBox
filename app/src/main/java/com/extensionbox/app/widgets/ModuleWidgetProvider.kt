@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.widget.RemoteViews
 import com.extensionbox.app.MainActivity
 import com.extensionbox.app.MonitorService
@@ -127,6 +128,7 @@ private object WidgetKeys {
 private object WidgetSnapshotStore {
     private const val PREFS = "extension_box_widget_snapshots"
     private const val PREFIX = "module_"
+    private const val UPDATED_PREFIX = "updated_"
 
     fun save(context: Context, key: String, data: Map<String, String>) {
         val json = JSONObject()
@@ -135,6 +137,7 @@ private object WidgetSnapshotStore {
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(PREFIX + key, json.toString())
+            .putLong(UPDATED_PREFIX + key, System.currentTimeMillis())
             .apply()
     }
 
@@ -150,55 +153,173 @@ private object WidgetSnapshotStore {
             result
         }.getOrElse { LinkedHashMap() }
     }
+
+    fun updatedAt(context: Context, key: String): Long = context.applicationContext
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getLong(UPDATED_PREFIX + key, 0L)
 }
 
 private object WidgetRenderer {
-    private const val MAX_ROWS = 6
-    private const val MAX_ROWS_PER_MODULE = 2
-
     fun render(context: Context, key: String, widgetId: Int): RemoteViews {
         val content = if (key == WidgetKeys.ALL_IN_ONE) {
             renderAllInOne(context)
         } else {
             val data = WidgetSnapshotStore.load(context, key)
-            val body = if (data.isEmpty()) {
-                "No data yet\nOpen ExtensionBox to start monitoring"
-            } else {
-                data.entries.take(MAX_ROWS).joinToString("\n") { (name, value) ->
-                    "${prettyLabel(name)}: ${cleanValue(value)}"
-                }
-            }
-            WidgetContent(WidgetKeys.names[key] ?: key, body)
+            WidgetContent(
+                WidgetKeys.names[key] ?: key,
+                formatRows(key, data).ifEmpty { listOf("No data yet", "Open ExtensionBox to start monitoring") }
+                    .joinToString("\n")
+            )
         }
 
         return RemoteViews(context.packageName, R.layout.widget_module).apply {
             setTextViewText(R.id.widgetTitle, content.title)
             setTextViewText(R.id.widgetBody, content.body)
+            val status = statusFor(context, key)
+            setTextViewText(R.id.widgetStatus, status)
+            setTextColor(
+                R.id.widgetStatus,
+                Color.parseColor(
+                    when (status) {
+                        "LIVE" -> "#A6E3A1"
+                        "STALE" -> "#F9E2AF"
+                        else -> "#BAC2DE"
+                    }
+                )
+            )
+            setTextViewText(R.id.widgetFooter, footerFor(context, key))
             setOnClickPendingIntent(R.id.widgetRoot, openApp(context, key, widgetId))
         }
     }
 
     private fun renderAllInOne(context: Context): WidgetContent {
-        val body = StringBuilder()
-        WidgetKeys.moduleKeys.forEach { key ->
-            val data = WidgetSnapshotStore.load(context, key)
-            if (data.isEmpty()) return@forEach
-            if (body.isNotEmpty()) body.append('\n')
-            body.append(WidgetKeys.names[key]).append('\n')
-            data.entries.take(MAX_ROWS_PER_MODULE).forEach { (name, value) ->
-                body.append("  ")
-                    .append(prettyLabel(name))
-                    .append(": ")
-                    .append(cleanValue(value))
-                    .append('\n')
-            }
-        }
+        val body = listOf(
+            compactBattery(WidgetSnapshotStore.load(context, WidgetKeys.BATTERY)),
+            compactConnection(WidgetSnapshotStore.load(context, WidgetKeys.CONNECTION)),
+            compactRam(WidgetSnapshotStore.load(context, WidgetKeys.RAM)),
+            compactStorage(WidgetSnapshotStore.load(context, WidgetKeys.STORAGE)),
+            compactNetwork(WidgetSnapshotStore.load(context, WidgetKeys.NETWORK))
+        ).filter { it.isNotBlank() }.take(5).joinToString("\n")
         return WidgetContent(
             WidgetKeys.names.getValue(WidgetKeys.ALL_IN_ONE),
-            body.toString().trimEnd().ifEmpty {
-                "No module data yet\nOpen ExtensionBox to start monitoring"
-            }
+            body.ifEmpty { "No module data yet\nOpen ExtensionBox to start monitoring" }
         )
+    }
+
+    private fun formatRows(key: String, data: LinkedHashMap<String, String>): List<String> = when (key) {
+        WidgetKeys.BATTERY -> listOfNotNull(
+            value(data, "battery.level")?.let { level -> "$level · ${value(data, "battery.status") ?: "Battery"}" },
+            listOfNotNull(value(data, "battery.charge_current") ?: value(data, "battery.discharge_rate"), value(data, "battery.temp"))
+                .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            value(data, "battery.time_left")?.let { "Time left · $it" }
+        )
+        WidgetKeys.THERMAL -> listOfNotNull(
+            value(data, "thermal.max_temp")?.let { max -> "$max · ${value(data, "thermal.status") ?: "Temperature"}" },
+            listOfNotNull(value(data, "thermal.battery_temp")?.let { "Battery $it" }, value(data, "thermal.cpu_temp")?.let { "CPU $it" })
+                .takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        )
+        WidgetKeys.CONNECTION -> listOfNotNull(
+            compactConnection(data),
+            listOfNotNull(value(data, "conn.speed"), value(data, "conn.rssi")?.let { "Signal $it" })
+                .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            value(data, "conn.vpn")?.let { "VPN · $it" }
+        )
+        WidgetKeys.CPU -> listOfNotNull(
+            listOfNotNull(value(data, "cpu.usage")?.let { "Usage $it" }, value(data, "cpu.temperature")?.let { "Temp $it" })
+                .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            value(data, "gpu.load")?.let { "GPU load $it" }
+        )
+        WidgetKeys.RAM -> listOfNotNull(compactRam(data), value(data, "ram.available")?.let { "Available $it" })
+        WidgetKeys.SCREEN_TIME -> listOfNotNull(
+            value(data, "screen_time.total_screen_time")?.let { "Today · $it" },
+            listOfNotNull(value(data, "screen_time.total_unlocks")?.let { "$it unlocks" }, value(data, "screen_time.top_app"))
+                .takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        )
+        WidgetKeys.SLEEP -> listOfNotNull(
+            listOfNotNull(value(data, "sleep.deep_time")?.let { "Deep $it" }, value(data, "sleep.deep_percentage"))
+                .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            value(data, "sleep.awake_time")?.let { "Awake $it" }
+        )
+        WidgetKeys.NETWORK -> listOfNotNull(compactNetwork(data))
+        WidgetKeys.DATA -> listOfNotNull(
+            value(data, "data.today_total")?.let { "Today · $it" },
+            listOfNotNull(value(data, "data.today_wifi")?.let { "Wi‑Fi $it" }, value(data, "data.today_mobile")?.let { "Mobile $it" })
+                .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            value(data, "data.month_total")?.let { "This month · $it" }
+        )
+        WidgetKeys.UNLOCK -> listOfNotNull(
+            value(data, "unlock.today")?.let { "Today · $it unlocks" },
+            value(data, "unlock.yesterday")?.let { "Yesterday · $it" }
+        )
+        WidgetKeys.STORAGE -> listOfNotNull(compactStorage(data), value(data, "storage.free")?.let { "Free $it" })
+        WidgetKeys.UPTIME -> listOfNotNull(
+            value(data, "uptime.duration")?.let { "Up $it" },
+            value(data, "uptime.reboots")?.let { "$it reboots" },
+            value(data, "uptime.boot_time")?.let { "Booted $it" }
+        )
+        WidgetKeys.STEPS -> listOfNotNull(
+            value(data, "steps.today")?.let { "Today · $it steps" },
+            value(data, "steps.yesterday")?.let { "Yesterday · $it" }
+        )
+        WidgetKeys.SPEEDTEST -> listOfNotNull(
+            listOfNotNull(value(data, "speedtest.download")?.let { "↓ $it" }, value(data, "speedtest.upload")?.let { "↑ $it" })
+                .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+            value(data, "speedtest.ping")?.let { "Ping $it" }
+        )
+        else -> data.entries.take(4).map { (name, value) -> "${prettyLabel(name)} · ${cleanValue(value)}" }
+    }
+
+    private fun compactBattery(data: LinkedHashMap<String, String>): String = listOfNotNull(
+        value(data, "battery.level"), value(data, "battery.status")
+    ).joinToString(" · ").let { if (it.isBlank()) "" else "Battery  $it" }
+
+    private fun compactConnection(data: LinkedHashMap<String, String>): String {
+        val type = value(data, "conn.type") ?: return ""
+        val detail = value(data, "conn.ssid") ?: value(data, "conn.carrier") ?: value(data, "conn.network")
+        return listOfNotNull(type, detail).joinToString(" · ")
+    }
+
+    private fun compactRam(data: LinkedHashMap<String, String>): String {
+        val used = value(data, "ram.used") ?: return ""
+        val total = value(data, "ram.total")
+        val pct = value(data, "ram.percentage")
+        return "RAM  " + listOfNotNull(if (total == null) used else "$used / $total", pct).joinToString(" · ")
+    }
+
+    private fun compactStorage(data: LinkedHashMap<String, String>): String {
+        val used = value(data, "storage.used") ?: return ""
+        val total = value(data, "storage.total")
+        val pct = value(data, "storage.percentage")
+        return "Storage  " + listOfNotNull(if (total == null) used else "$used / $total", pct).joinToString(" · ")
+    }
+
+    private fun compactNetwork(data: LinkedHashMap<String, String>): String = listOfNotNull(
+        value(data, "net.download")?.let { "↓ $it" }, value(data, "net.upload")?.let { "↑ $it" }
+    ).joinToString(" · ").let { if (it.isBlank()) "" else "Network  $it" }
+
+    private fun value(data: Map<String, String>, key: String): String? = data[key]?.let(::cleanValue)?.takeIf { it.isNotBlank() }
+
+    private fun statusFor(context: Context, key: String): String {
+        val updated = if (key == WidgetKeys.ALL_IN_ONE) {
+            WidgetKeys.moduleKeys.map { WidgetSnapshotStore.updatedAt(context, it) }.maxOrNull() ?: 0L
+        } else WidgetSnapshotStore.updatedAt(context, key)
+        if (updated == 0L) return "READY"
+        return if (System.currentTimeMillis() - updated < 120_000L) "LIVE" else "STALE"
+    }
+
+    private fun footerFor(context: Context, key: String): String {
+        val updated = if (key == WidgetKeys.ALL_IN_ONE) {
+            WidgetKeys.moduleKeys.map { WidgetSnapshotStore.updatedAt(context, it) }.maxOrNull() ?: 0L
+        } else WidgetSnapshotStore.updatedAt(context, key)
+        if (updated == 0L) return "Tap to open ExtensionBox"
+        val ageMinutes = ((System.currentTimeMillis() - updated).coerceAtLeast(0L) / 60_000L)
+        val age = when {
+            ageMinutes == 0L -> "Updated just now"
+            ageMinutes == 1L -> "Updated 1 min ago"
+            ageMinutes < 60L -> "Updated $ageMinutes min ago"
+            else -> "Updated earlier"
+        }
+        return "$age  ·  Tap to open"
     }
 
     private fun openApp(context: Context, key: String, widgetId: Int): PendingIntent {
