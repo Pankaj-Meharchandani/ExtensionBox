@@ -57,7 +57,6 @@ class WidgetConfigurationActivity : ComponentActivity() {
         setContent {
             ExtensionBoxTheme {
                 var selected by remember { mutableStateOf(WidgetConfigStore.metrics(this@WidgetConfigurationActivity, widgetId)) }
-                var style by remember { mutableStateOf(WidgetConfigStore.style(this@WidgetConfigurationActivity, widgetId)) }
 
                 Scaffold(
                     topBar = { TopAppBar(title = { Text("Customize All-in-One") }) }
@@ -107,28 +106,14 @@ class WidgetConfigurationActivity : ComponentActivity() {
                         }
                         item {
                             Spacer(Modifier.height(8.dp))
-                            Text("Background", style = MaterialTheme.typography.titleMedium)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf("semi" to "Semi", "solid" to "Solid", "clear" to "Clear").forEach { (value, label) ->
-                                    FilterChip(
-                                        selected = style == value,
-                                        onClick = { style = value },
-                                        label = { Text(label) }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
                             Button(
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = selected.isNotEmpty(),
-                                onClick = { saveAndFinish(selected, style) }
+                                onClick = { saveAndFinish(selected) }
                             ) { Text("Add widget") }
                             OutlinedButton(
                                 modifier = Modifier.fillMaxWidth(),
-                                onClick = { saveAndFinish(WidgetConfigStore.metrics(this@WidgetConfigurationActivity, widgetId), WidgetConfigStore.style(this@WidgetConfigurationActivity, widgetId)) }
+                                onClick = { saveAndFinish(WidgetConfigStore.metrics(this@WidgetConfigurationActivity, widgetId)) }
                             ) { Text("Use defaults") }
                             Spacer(Modifier.height(20.dp))
                         }
@@ -138,8 +123,9 @@ class WidgetConfigurationActivity : ComponentActivity() {
         }
     }
 
-    private fun saveAndFinish(metrics: Set<String>, style: String) {
-        WidgetConfigStore.save(this, widgetId, metrics, style)
+    private fun saveAndFinish(metrics: Set<String>) {
+        // Keep the widget visually consistent; background is intentionally not user-configurable.
+        WidgetConfigStore.save(this, widgetId, metrics, "semi")
         val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         setResult(Activity.RESULT_OK, result)
         sendBroadcast(Intent(this, AllInOneWidgetProvider::class.java).apply {
