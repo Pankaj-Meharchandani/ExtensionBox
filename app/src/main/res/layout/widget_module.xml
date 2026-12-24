@@ -71,6 +71,16 @@
             android:visibility="gone"
             android:contentDescription="@null" />
 
+        <ImageView
+            android:id="@+id/widgetDashboardRingLarge"
+            android:layout_width="160dp"
+            android:layout_height="160dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="6dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            android:contentDescription="@null" />
+
         <LinearLayout
             android:id="@+id/widgetScreenTimePanel"
             android:layout_width="match_parent"

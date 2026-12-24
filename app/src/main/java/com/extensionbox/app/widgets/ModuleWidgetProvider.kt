@@ -382,12 +382,23 @@ private object WidgetRenderer {
                 if (screenTimePanel && dashboardChart != null) View.VISIBLE else View.GONE
             )
             val stepsRing = if (stepsDashboard) {
-                stepsRingBitmap(context)
+                stepsRingBitmap(context, if (stepsRingLarge(context, widgetId)) 160 else 96)
             } else null
+            val showLargeStepsRing = stepsRing != null && stepsRingLarge(context, widgetId)
             if (stepsRing != null) {
-                setImageViewBitmap(R.id.widgetDashboardRing, stepsRing)
+                setImageViewBitmap(
+                    if (showLargeStepsRing) R.id.widgetDashboardRingLarge else R.id.widgetDashboardRing,
+                    stepsRing
+                )
             }
-            setViewVisibility(R.id.widgetDashboardRing, if (stepsRing != null) View.VISIBLE else View.GONE)
+            setViewVisibility(
+                R.id.widgetDashboardRing,
+                if (stepsRing != null && !showLargeStepsRing) View.VISIBLE else View.GONE
+            )
+            setViewVisibility(
+                R.id.widgetDashboardRingLarge,
+                if (showLargeStepsRing) View.VISIBLE else View.GONE
+            )
             if (dashboardChart != null) {
                 setImageViewBitmap(R.id.widgetDashboardChart, dashboardChart)
             }
@@ -493,13 +504,21 @@ private object WidgetRenderer {
         return bitmap
     }
 
-    private fun stepsRingBitmap(context: Context): Bitmap? {
+    private fun stepsRingLarge(context: Context, widgetId: Int): Boolean {
+        val width = AppWidgetManager.getInstance(context)
+            .getAppWidgetOptions(widgetId)
+            .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        return width >= 180
+    }
+
+    private fun stepsRingBitmap(context: Context, sizeDp: Int): Bitmap? {
         val data = WidgetSnapshotStore.load(context, WidgetKeys.STEPS)
         val steps = data["steps.today"]?.replace(",", "")?.toLongOrNull() ?: return null
         val goal = Prefs.getInt(context, "stp_goal", 10_000).coerceAtLeast(1)
         val density = context.resources.displayMetrics.density
-        val size = (96 * density).toInt().coerceAtLeast(88)
-        val stroke = 8f * density
+        val scale = sizeDp / 96f
+        val size = (sizeDp * density).toInt().coerceAtLeast(88)
+        val stroke = 8f * scale * density
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val rect = RectF(stroke / 2f, stroke / 2f, size - stroke / 2f, size - stroke / 2f)
@@ -523,13 +542,13 @@ private object WidgetRenderer {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-            textSize = 20f * density
+            textSize = 20f * scale * density
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(166, 173, 200)
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            textSize = 9f * density
+            textSize = 9f * scale * density
         }
         val center = size / 2f
         canvas.drawText(String.format(Locale.US, "%,d", steps), center, center - 1f * density, valuePaint)
