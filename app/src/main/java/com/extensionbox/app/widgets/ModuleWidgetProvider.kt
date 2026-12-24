@@ -460,7 +460,11 @@ private object WidgetRenderer {
             val aspect = height.toFloat() / width.toFloat()
             if (aspect in 0.70f..1.60f) return false
         }
-        return (width in 1..179) || (height in 1..99)
+        // A narrow but tall card has enough vertical room for a stacked metric,
+        // progress bar, and sparkline. Reserve compact mode for genuinely tiny
+        // cards instead of discarding useful content just because the width is small.
+        val narrowTall = width in 1..179 && height >= (width * 1.12f).toInt()
+        return !narrowTall && ((width in 1..179) || (height in 1..99))
     }
 
     private fun dp(context: Context, value: Int): Int =
