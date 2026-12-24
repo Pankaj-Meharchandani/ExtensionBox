@@ -6,161 +6,225 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.text.Html
+import android.os.Handler
+import android.os.Looper
 import android.widget.RemoteViews
 import com.extensionbox.app.MainActivity
 import com.extensionbox.app.MonitorService
+import com.extensionbox.app.Prefs
 import com.extensionbox.app.R
+import com.extensionbox.app.db.AppDatabase
 import com.extensionbox.app.ui.ModuleRegistry
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /**
- * A single reusable AppWidgetProvider used for all module widgets.
+ * Shared launcher widget provider. Each nested provider is a separate launcher entry,
+ * while the renderer and data loading stay in one place so every widget behaves the same.
  */
 open class ModuleWidgetProvider : AppWidgetProvider() {
 
-    // Subclass aliases
-    class BatteryWidgetProvider : ModuleWidgetProvider()
-    class ThermalWidgetProvider : ModuleWidgetProvider()
-    class CpuWidgetProvider : ModuleWidgetProvider()
-    class RamWidgetProvider : ModuleWidgetProvider()
-    class ScreenWidgetProvider : ModuleWidgetProvider()
-    class SleepWidgetProvider : ModuleWidgetProvider()
-    class NetworkWidgetProvider : ModuleWidgetProvider()
-    class DataWidgetProvider : ModuleWidgetProvider()
-    class UnlockWidgetProvider : ModuleWidgetProvider()
-    class StorageWidgetProvider : ModuleWidgetProvider()
-    class ConnectionWidgetProvider : ModuleWidgetProvider()
-    class UptimeWidgetProvider : ModuleWidgetProvider()
-    class StepWidgetProvider : ModuleWidgetProvider()
-    class SpeedTestWidgetProvider : ModuleWidgetProvider()
-    class AllInOneWidgetProvider : ModuleWidgetProvider()
+    protected open val widgetKey: String = KEY_BATTERY
 
-    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, widgetIds: IntArray) {
-        val key = resolveKey(javaClass)
-        for (id in widgetIds) {
-            updateWidget(ctx, mgr, id, key)
-        }
+    class BatteryWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_BATTERY }
+    class ThermalWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_THERMAL }
+    class CpuWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_CPU }
+    class RamWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_RAM }
+    class ScreenWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_SCREEN_TIME }
+    class SleepWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_SLEEP }
+    class NetworkWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_NETWORK }
+    class DataWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_DATA }
+    class UnlockWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_UNLOCK }
+    class StorageWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_STORAGE }
+    class ConnectionWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_CONNECTION }
+    class UptimeWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_UPTIME }
+    class StepWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_STEPS }
+    class SpeedTestWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_SPEEDTEST }
+    class AllInOneWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_ALL_IN_ONE }
+
+    override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
+        val pending = goAsync()
+        WidgetRenderer.update(context, manager, widgetIds, widgetKey) { pending.finish() }
     }
 
     companion object {
-        private fun resolveKey(cls: Class<*>): String {
-            val name = cls.simpleName
-            return when (name) {
-                "BatteryWidgetProvider" -> "battery"
-                "ThermalWidgetProvider" -> "thermal"
-                "CpuWidgetProvider" -> "cpu"
-                "RamWidgetProvider" -> "ram"
-                "ScreenWidgetProvider" -> "battery" // Screen merged into battery
-                "SleepWidgetProvider" -> "sleep"
-                "NetworkWidgetProvider" -> "network"
-                "DataWidgetProvider" -> "data"
-                "UnlockWidgetProvider" -> "unlock"
-                "StorageWidgetProvider" -> "storage"
-                "ConnectionWidgetProvider" -> "connection"
-                "UptimeWidgetProvider" -> "uptime"
-                "StepWidgetProvider" -> "steps"
-                "SpeedTestWidgetProvider" -> "speedtest"
-                "AllInOneWidgetProvider" -> "all_in_one"
-                else -> "battery"
-            }
-        }
+        private const val KEY_BATTERY = "battery"
+        private const val KEY_THERMAL = "thermal"
+        private const val KEY_CPU = "cpu"
+        private const val KEY_RAM = "ram"
+        private const val KEY_SCREEN_TIME = "screen_time"
+        private const val KEY_SLEEP = "sleep"
+        private const val KEY_NETWORK = "network"
+        private const val KEY_DATA = "data"
+        private const val KEY_UNLOCK = "unlock"
+        private const val KEY_STORAGE = "storage"
+        private const val KEY_CONNECTION = "connection"
+        private const val KEY_UPTIME = "uptime"
+        private const val KEY_STEPS = "steps"
+        private const val KEY_SPEEDTEST = "speedtest"
+        private const val KEY_ALL_IN_ONE = "all_in_one"
 
-        private fun updateWidget(ctx: Context, mgr: AppWidgetManager, widgetId: Int, key: String) {
-            val views = RemoteViews(ctx.packageName, R.layout.widget_module)
+        private data class ProviderSpec(
+            val type: Class<out ModuleWidgetProvider>,
+            val key: String
+        )
 
-            // Header
-            if (key == "all_in_one") {
-                views.setTextViewText(R.id.widgetTitle, "All-in-One Status")
-            } else {
-                val name = ModuleRegistry.nameFor(key)
-                views.setTextViewText(R.id.widgetTitle, name)
-            }
+        private val providers = listOf(
+            ProviderSpec(BatteryWidgetProvider::class.java, KEY_BATTERY),
+            ProviderSpec(ThermalWidgetProvider::class.java, KEY_THERMAL),
+            ProviderSpec(CpuWidgetProvider::class.java, KEY_CPU),
+            ProviderSpec(RamWidgetProvider::class.java, KEY_RAM),
+            ProviderSpec(ScreenWidgetProvider::class.java, KEY_SCREEN_TIME),
+            ProviderSpec(SleepWidgetProvider::class.java, KEY_SLEEP),
+            ProviderSpec(NetworkWidgetProvider::class.java, KEY_NETWORK),
+            ProviderSpec(DataWidgetProvider::class.java, KEY_DATA),
+            ProviderSpec(UnlockWidgetProvider::class.java, KEY_UNLOCK),
+            ProviderSpec(StorageWidgetProvider::class.java, KEY_STORAGE),
+            ProviderSpec(ConnectionWidgetProvider::class.java, KEY_CONNECTION),
+            ProviderSpec(UptimeWidgetProvider::class.java, KEY_UPTIME),
+            ProviderSpec(StepWidgetProvider::class.java, KEY_STEPS),
+            ProviderSpec(SpeedTestWidgetProvider::class.java, KEY_SPEEDTEST),
+            ProviderSpec(AllInOneWidgetProvider::class.java, KEY_ALL_IN_ONE)
+        )
 
-            // Data
-            val body = StringBuilder()
-            if (key == "all_in_one") {
-                // Get data for ALL enabled modules, but only top 1-2 lines each
-                for (i in 0 until ModuleRegistry.count()) {
-                    val mKey = ModuleRegistry.keyAt(i)
-                    if (com.extensionbox.app.Prefs.isModuleEnabled(ctx, mKey, ModuleRegistry.defAt(i))) {
-                        val data = MonitorService.getModuleData(mKey)
-                        if (data != null && data.isNotEmpty()) {
-                            if (body.isNotEmpty()) body.append("<br>")
-                            body.append("<u><b>").append(ModuleRegistry.nameFor(mKey)).append("</b></u><br>")
-                            
-                            var shown = 0
-                            for ((rawKey, value) in data) {
-                                if (shown >= 2) break // Only show top 2 items for each in All-in-One
-                                shown++
-                                val label = rawKey.substringAfterLast('.').replaceFirstChar { it.uppercase() }.replace("_", " ")
-                                body.append("<b>").append(label).append(":</b> ").append(value).append("<br>")
-                            }
-                        }
-                    }
-                }
-                if (body.isEmpty()) body.append("<i>No modules enabled</i>")
-            } else {
-                val data = MonitorService.getModuleData(key)
-                if (data != null && data.isNotEmpty()) {
-                    var shown = 0
-                    for ((rawKey, value) in data) {
-                        if (shown >= 6) break
-                        shown++
-                        val label = rawKey.substringAfterLast('.').replaceFirstChar { it.uppercase() }.replace("_", " ")
-                        if (body.isNotEmpty()) body.append("<br>")
-                        body.append("<b>").append(label).append(":</b> ").append(value)
-                    }
-                } else {
-                    body.append("<i>No data — start monitoring</i>")
-                }
-            }
-            views.setTextViewText(R.id.widgetBody, Html.fromHtml(body.toString(), Html.FROM_HTML_MODE_COMPACT))
-
-            // Click -> open app
-            val openIntent = Intent(ctx, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val pi = PendingIntent.getActivity(
-                ctx, widgetId, openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widgetRoot, pi)
-
-            mgr.updateAppWidget(widgetId, views)
-        }
-
+        /** Refreshes every placed widget. Safe to call from the monitoring service. */
         @JvmStatic
-        fun updateAllWidgets(ctx: Context) {
-            val mgr = AppWidgetManager.getInstance(ctx) ?: return
-
-            val providers = arrayOf(
-                BatteryWidgetProvider::class.java,
-                ThermalWidgetProvider::class.java,
-                CpuWidgetProvider::class.java,
-                RamWidgetProvider::class.java,
-                ScreenWidgetProvider::class.java,
-                SleepWidgetProvider::class.java,
-                NetworkWidgetProvider::class.java,
-                DataWidgetProvider::class.java,
-                UnlockWidgetProvider::class.java,
-                StorageWidgetProvider::class.java,
-                ConnectionWidgetProvider::class.java,
-                UptimeWidgetProvider::class.java,
-                StepWidgetProvider::class.java,
-                SpeedTestWidgetProvider::class.java,
-                AllInOneWidgetProvider::class.java
-            )
-
-            for (providerCls in providers) {
-                val key = resolveKey(providerCls)
-                val comp = ComponentName(ctx, providerCls)
-                val ids = mgr.getAppWidgetIds(comp)
-                if (ids != null) {
-                    for (id in ids) {
-                        updateWidget(ctx, mgr, id, key)
-                    }
+        fun updateAllWidgets(context: Context) {
+            val appContext = context.applicationContext
+            val manager = AppWidgetManager.getInstance(appContext)
+            providers.forEach { provider ->
+                val ids = manager.getAppWidgetIds(ComponentName(appContext, provider.type))
+                if (ids.isNotEmpty()) {
+                    WidgetRenderer.update(appContext, manager, ids, provider.key)
                 }
             }
         }
     }
+}
+
+private object WidgetRenderer {
+    private const val MAX_ROWS = 6
+    private const val MAX_ROWS_PER_MODULE = 2
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "ExtensionBox-widget-renderer").apply { isDaemon = true }
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun update(
+        context: Context,
+        manager: AppWidgetManager,
+        widgetIds: IntArray,
+        key: String,
+        finished: (() -> Unit)? = null
+    ) {
+        val appContext = context.applicationContext
+        executor.execute {
+            val content = try {
+                loadContent(appContext, key)
+            } catch (_: Exception) {
+                WidgetContent(titleFor(key), "Unable to read widget data")
+            }
+
+            mainHandler.post {
+                try {
+                    widgetIds.forEach { id -> apply(appContext, manager, id, key, content) }
+                } finally {
+                    finished?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun apply(
+        context: Context,
+        manager: AppWidgetManager,
+        widgetId: Int,
+        key: String,
+        content: WidgetContent
+    ) {
+        val views = RemoteViews(context.packageName, R.layout.widget_module).apply {
+            setTextViewText(R.id.widgetTitle, content.title)
+            setTextViewText(R.id.widgetBody, content.body)
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("widget_key", key)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                widgetId,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            setOnClickPendingIntent(R.id.widgetRoot, pendingIntent)
+        }
+        manager.updateAppWidget(widgetId, views)
+    }
+
+    private fun loadContent(context: Context, key: String): WidgetContent = runBlocking(Dispatchers.IO) {
+        val database = runCatching { AppDatabase.getDatabase(context) }.getOrNull()
+        val title = titleFor(key)
+
+        if (key == "all_in_one") {
+            val sections = StringBuilder()
+            for (i in 0 until ModuleRegistry.count()) {
+                val moduleKey = ModuleRegistry.keyAt(i)
+                if (!Prefs.isModuleEnabled(context, moduleKey, ModuleRegistry.defAt(i))) continue
+                val data = latestData(context, database, moduleKey)
+                if (data.isEmpty()) continue
+
+                if (sections.isNotEmpty()) sections.append("\n")
+                sections.append(ModuleRegistry.nameFor(moduleKey)).append('\n')
+                data.entries.take(MAX_ROWS_PER_MODULE).forEach { (rawKey, value) ->
+                    sections.append("  ")
+                        .append(prettyLabel(rawKey))
+                        .append(": ")
+                        .append(cleanValue(value))
+                        .append('\n')
+                }
+            }
+            return@runBlocking WidgetContent(
+                title,
+                sections.toString().trimEnd().ifEmpty { "No module data yet\nOpen ExtensionBox to start monitoring" }
+            )
+        }
+
+        val data = latestData(context, database, key)
+        val body = if (data.isEmpty()) {
+            "No data yet\nOpen ExtensionBox to start monitoring"
+        } else {
+            data.entries.take(MAX_ROWS).joinToString("\n") { (rawKey, value) ->
+                "${prettyLabel(rawKey)}: ${cleanValue(value)}"
+            }
+        }
+        WidgetContent(title, body)
+    }
+
+    private suspend fun latestData(
+        context: Context,
+        database: AppDatabase?,
+        key: String
+    ): Map<String, String> {
+        // The service cache is freshest while monitoring is active.
+        MonitorService.getModuleData(key)?.let { return LinkedHashMap(it) }
+        return database?.moduleDataDao()?.getLatest(key)?.data ?: emptyMap()
+    }
+
+    private fun titleFor(key: String): String =
+        if (key == "all_in_one") "All-in-One Status" else ModuleRegistry.nameFor(key)
+
+    private fun prettyLabel(raw: String): String = raw
+        .substringAfterLast('.')
+        .replace('_', ' ')
+        .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+        .replaceFirstChar { it.uppercase() }
+
+    private fun cleanValue(value: String): String = value
+        .replace('\n', ' ')
+        .replace('\r', ' ')
+        .trim()
+
+    private data class WidgetContent(val title: String, val body: String)
 }
