@@ -1,16 +1,22 @@
 package com.extensionbox.app.ui.screens
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 import java.util.Locale
 
 data class SensorTestDef(
@@ -43,7 +51,7 @@ private val FEATURED_SENSORS = listOf(
     SensorTestDef("light", "Light", Sensor.TYPE_LIGHT, Icons.Default.LightMode),
     SensorTestDef("proximity", "Proximity", Sensor.TYPE_PROXIMITY, Icons.Default.Sensors),
     SensorTestDef("mag", "Magnetometer", Sensor.TYPE_MAGNETIC_FIELD, Icons.Default.Explore),
-    SensorTestDef("compass", "Compass", Sensor.TYPE_ORIENTATION, Icons.Default.Navigation),
+    SensorTestDef("compass", "Compass", Sensor.TYPE_ROTATION_VECTOR, Icons.Default.Navigation),
     SensorTestDef("gyro", "Gyroscope", Sensor.TYPE_GYROSCOPE, Icons.Default.RotateRight),
     SensorTestDef("baro", "Barometer", Sensor.TYPE_PRESSURE, Icons.Default.Compress),
     SensorTestDef("gravity", "Gravity", Sensor.TYPE_GRAVITY, Icons.Default.VerticalAlignBottom),
@@ -247,7 +255,7 @@ fun SensorTestScreen() {
         }
 
         // All sensors catalog rows
-        items(filteredAllSensors, key = { "${it.type}_${it.name}_${it.vendor}" }) { sensor ->
+        itemsIndexed(filteredAllSensors, key = { index, sensor -> "${index}_${sensor.type}_${sensor.name}_${sensor.vendor}" }) { _, sensor ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
@@ -318,22 +326,52 @@ private fun LiveSensorTestDialog(
     sensorManager: SensorManager,
     onDismiss: () -> Unit
 ) {
-    var sensorValues by remember { mutableStateOf(floatArrayOf(0f, 0f, 0f)) }
+    val context = LocalContext.current
+    var sensorValues by remember { mutableStateOf<FloatArray?>(null) }
+    var accuracy by remember { mutableStateOf(SensorManager.SENSOR_STATUS_UNRELIABLE) }
+    var registrationMessage by remember { mutableStateOf<String?>(null) }
+    var hasActivityPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasActivityPermission = granted
+    }
 
-    DisposableEffect(sensorDef) {
+    LaunchedEffect(sensorDef.sensorType) {
+        if (sensorDef.sensorType == Sensor.TYPE_STEP_COUNTER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasActivityPermission) {
+            permissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+    }
+
+    DisposableEffect(sensorDef, hasActivityPermission) {
         val sensor = sensorManager.getDefaultSensor(sensorDef.sensorType)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
                 if (event != null) {
                     sensorValues = event.values.clone()
+                    accuracy = event.accuracy
                 }
             }
 
-            override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
+            override fun onAccuracyChanged(s: Sensor?, value: Int) {
+                accuracy = value
+            }
         }
 
-        if (sensor != null) {
-            sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        if (sensor == null) {
+            registrationMessage = "Sensor unavailable on this device."
+        } else if (sensorDef.sensorType == Sensor.TYPE_STEP_COUNTER && !hasActivityPermission) {
+            registrationMessage = "Activity recognition permission is required."
+        } else {
+            registrationMessage = try {
+                if (sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)) null
+                else "Android could not register this sensor."
+            } catch (_: SecurityException) {
+                "Permission is required to read this sensor."
+            }
         }
 
         onDispose {
@@ -373,9 +411,26 @@ private fun LiveSensorTestDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                when (sensorDef.sensorType) {
-                    Sensor.TYPE_LIGHT -> {
-                        val lux = sensorValues.getOrNull(0) ?: 0f
+                when {
+                    registrationMessage != null -> {
+                        Text(
+                            text = registrationMessage!!,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    sensorValues == null -> {
+                        Text(
+                            text = "Waiting for sensor data…",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    sensorDef.id == "compass" -> {
+                        CompassReadout(sensorValues!!)
+                    }
+                    sensorDef.sensorType == Sensor.TYPE_LIGHT -> {
+                        val lux = sensorValues!!.getOrNull(0) ?: 0f
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = String.format(Locale.US, "%.1f Lux", lux),
@@ -395,9 +450,10 @@ private fun LiveSensorTestDialog(
                             )
                         }
                     }
-                    Sensor.TYPE_PROXIMITY -> {
-                        val dist = sensorValues.getOrNull(0) ?: 0f
-                        val isNear = dist < 2f
+                    sensorDef.sensorType == Sensor.TYPE_PROXIMITY -> {
+                        val dist = sensorValues!!.getOrNull(0) ?: 0f
+                        val maxRange = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.maximumRange ?: 2f
+                        val isNear = dist < maxRange
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(
                                 shape = CircleShape,
@@ -417,8 +473,8 @@ private fun LiveSensorTestDialog(
                             Text("Distance: $dist cm", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Sensor.TYPE_PRESSURE -> {
-                        val hpa = sensorValues.getOrNull(0) ?: 0f
+                    sensorDef.sensorType == Sensor.TYPE_PRESSURE -> {
+                        val hpa = sensorValues!!.getOrNull(0) ?: 0f
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = String.format(Locale.US, "%.2f hPa", hpa),
@@ -429,8 +485,8 @@ private fun LiveSensorTestDialog(
                             Text("Barometric Air Pressure", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Sensor.TYPE_STEP_COUNTER -> {
-                        val steps = sensorValues.getOrNull(0)?.toInt() ?: 0
+                    sensorDef.sensorType == Sensor.TYPE_STEP_COUNTER -> {
+                        val steps = sensorValues!!.getOrNull(0)?.roundToInt() ?: 0
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "$steps",
@@ -442,20 +498,28 @@ private fun LiveSensorTestDialog(
                         }
                     }
                     else -> {
-                        // Multi-axis sensors (Accel, Gyro, Mag, Gravity, etc.)
-                        val x = sensorValues.getOrNull(0) ?: 0f
-                        val y = sensorValues.getOrNull(1) ?: 0f
-                        val z = sensorValues.getOrNull(2) ?: 0f
+                        val x = sensorValues!!.getOrNull(0) ?: 0f
+                        val y = sensorValues!!.getOrNull(1) ?: 0f
+                        val z = sensorValues!!.getOrNull(2) ?: 0f
+                        val unit = sensorUnit(sensorDef.sensorType)
 
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            AxisMeter(label = "X-Axis", value = x, color = Color(0xFFFF1744))
-                            AxisMeter(label = "Y-Axis", value = y, color = Color(0xFF00E676))
-                            AxisMeter(label = "Z-Axis", value = z, color = Color(0xFF2979FF))
+                            AxisMeter(label = "X-Axis", value = x, unit = unit, color = Color(0xFFFF1744))
+                            AxisMeter(label = "Y-Axis", value = y, unit = unit, color = Color(0xFF00E676))
+                            AxisMeter(label = "Z-Axis", value = z, unit = unit, color = Color(0xFF2979FF))
                         }
                     }
+                }
+
+                if (registrationMessage == null && sensorValues != null) {
+                    Text(
+                        text = "Accuracy: ${accuracyLabel(accuracy)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -473,7 +537,62 @@ private fun LiveSensorTestDialog(
 }
 
 @Composable
-private fun AxisMeter(label: String, value: Float, color: Color) {
+private fun CompassReadout(values: FloatArray) {
+    val rotationMatrix = FloatArray(9)
+    val orientation = FloatArray(3)
+    val valid = try {
+        SensorManager.getRotationMatrixFromVector(rotationMatrix, values)
+        SensorManager.getOrientation(rotationMatrix, orientation)
+        true
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+    if (!valid) {
+        Text("Waiting for a valid rotation vector…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+
+    val azimuth = (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
+    val pitch = Math.toDegrees(orientation[1].toDouble())
+    val roll = Math.toDegrees(orientation[2].toDouble())
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = String.format(Locale.US, "%.0f°", azimuth),
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Black,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = "Azimuth • ${String.format(Locale.US, "%.1f° pitch", pitch)} • ${String.format(Locale.US, "%.1f° roll", roll)}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun sensorUnit(type: Int): String = when (type) {
+    Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GRAVITY, Sensor.TYPE_LINEAR_ACCELERATION -> "m/s²"
+    Sensor.TYPE_GYROSCOPE, Sensor.TYPE_GYROSCOPE_UNCALIBRATED -> "rad/s"
+    Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED -> "µT"
+    Sensor.TYPE_LIGHT -> "lux"
+    Sensor.TYPE_PRESSURE -> "hPa"
+    Sensor.TYPE_PROXIMITY -> "cm"
+    Sensor.TYPE_AMBIENT_TEMPERATURE -> "°C"
+    Sensor.TYPE_RELATIVE_HUMIDITY -> "%"
+    Sensor.TYPE_STEP_COUNTER, Sensor.TYPE_STEP_DETECTOR -> "steps"
+    Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GAME_ROTATION_VECTOR -> "unitless"
+    else -> "raw units"
+}
+
+private fun accuracyLabel(accuracy: Int): String = when (accuracy) {
+    SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> "High"
+    SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> "Medium"
+    SensorManager.SENSOR_STATUS_ACCURACY_LOW -> "Low"
+    else -> "Unreliable / unavailable"
+}
+
+@Composable
+private fun AxisMeter(label: String, value: Float, unit: String, color: Color) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = color.copy(alpha = 0.12f),
@@ -486,7 +605,7 @@ private fun AxisMeter(label: String, value: Float, color: Color) {
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = color)
             Text(
-                text = String.format(Locale.US, "%+.3f", value),
+                text = String.format(Locale.US, "%+.3f %s", value, unit),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Black,
                 color = color
@@ -532,20 +651,25 @@ private fun SensorInfoDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
+                val unit = sensorUnit(sensor.type)
                 val specs = listOf(
                     "Vendor" to sensor.vendor,
-                    "Sensor Type ID" to "${sensor.type}",
+                    "Sensor Type" to "${sensor.stringType} (${sensor.type})",
                     "Version" to "${sensor.version}",
-                    "Power Consumption" to "${sensor.power} mA",
-                    "Max Range" to "${sensor.maximumRange}",
-                    "Resolution" to "${sensor.resolution}",
-                    "Min Delay" to "${sensor.minDelay} μs",
+                    "Power Consumption" to if (sensor.power > 0f) "${sensor.power} mA" else "Unknown",
+                    "Unit" to unit,
+                    "Max Range" to "${sensor.maximumRange} $unit",
+                    "Resolution" to "${sensor.resolution} $unit",
+                    "Min Delay" to if (sensor.minDelay >= 0) "${sensor.minDelay} μs" else "Unknown",
+                    "Max Delay" to if (sensor.maxDelay >= 0) "${sensor.maxDelay} μs" else "Unknown",
+                    "FIFO" to "${sensor.fifoReservedEventCount} reserved / ${sensor.fifoMaxEventCount} max",
+                    "Wake-up sensor" to if (sensor.isWakeUpSensor) "Yes" else "No",
                     "Reporting Mode" to when (sensor.reportingMode) {
                         Sensor.REPORTING_MODE_CONTINUOUS -> "Continuous"
                         Sensor.REPORTING_MODE_ON_CHANGE -> "On Change"
                         Sensor.REPORTING_MODE_ONE_SHOT -> "One Shot"
                         Sensor.REPORTING_MODE_SPECIAL_TRIGGER -> "Special Trigger"
-                        else -> "Standard"
+                        else -> "Unknown"
                     }
                 )
 

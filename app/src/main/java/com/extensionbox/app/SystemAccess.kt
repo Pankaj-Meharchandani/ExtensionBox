@@ -232,13 +232,18 @@ class SystemAccess(ctx: Context) {
             }
         }
 
-        val results = mutableMapOf<String, Float>()
-        thermalMap.forEach { (path, type) ->
+        val results = linkedMapOf<String, Float>()
+        val typeCounts = thermalMap.values.groupingBy { it }.eachCount()
+        thermalMap.entries.sortedBy { it.key }.forEach { (path, type) ->
             readSysFile("$path/temp")?.let {
                 try {
                     var t = it.toFloat()
                     if (t > 1000) t /= 1000f
-                    if (t in -30f..150f) results[type] = t
+                    if (t in -30f..150f) {
+                        val zoneId = path.substringAfterLast("thermal_zone")
+                        val label = if ((typeCounts[type] ?: 0) > 1) "$type (zone $zoneId)" else type
+                        results[label] = t
+                    }
                 } catch (_: Exception) {}
             }
         }
@@ -361,7 +366,8 @@ class SystemAccess(ctx: Context) {
         }
         return try {
             val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000
+            val microAmps = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            if (microAmps == Int.MIN_VALUE) 0 else microAmps / 1000
         } catch (e: Exception) {
             0
         }
@@ -381,16 +387,17 @@ class SystemAccess(ctx: Context) {
             val powerProfileClass = Class.forName("com.android.internal.os.PowerProfile")
             val pp = powerProfileClass.getConstructor(Context::class.java).newInstance(ctx)
             val capacity = powerProfileClass.getMethod("getBatteryCapacity").invoke(pp) as Double
-            if (capacity > 0) capacity.toInt() else 4000
+            if (capacity > 0) capacity.toInt() else -1
         } catch (e: Exception) {
-            4000
+            -1
         }
     }
 
     fun readRemainingCapacity(ctx: Context): Int {
         return try {
             val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) / 1000
+            val microAmpHours = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            if (microAmpHours == Int.MIN_VALUE) -1 else microAmpHours / 1000
         } catch (e: Exception) {
             -1
         }
@@ -424,24 +431,11 @@ class SystemAccess(ctx: Context) {
     }
 
     fun readCpuTemp(): Float {
-        val paths = arrayOf(
-            "/sys/devices/virtual/thermal/thermal_zone0/temp",
-            "/sys/class/thermal/thermal_zone0/temp",
-            "/sys/devices/virtual/thermal/thermal_zone1/temp",
-            "/sys/class/thermal/thermal_zone1/temp",
-            "/sys/devices/virtual/thermal/thermal_zone2/temp"
-        )
-        for (path in paths) {
-            readSysFile(path)?.let {
-                try {
-                    var raw = it.toFloat()
-                    if (raw > 1000) raw /= 1000f
-                    if (raw in 0.1f..149.9f) return raw
-                } catch (ignored: NumberFormatException) {
-                }
-            }
-        }
-        return Float.NaN
+        val cpuPattern = Regex("cpu|soc|tsens|ap[_-]?thermal|big|little|cluster|gold|prime", RegexOption.IGNORE_CASE)
+        return getThermalData()
+            .filterKeys { cpuPattern.containsMatchIn(it) }
+            .values
+            .maxOrNull() ?: Float.NaN
     }
 
     fun readRealHealthPercentage(ctx: Context): Int {
@@ -449,7 +443,7 @@ class SystemAccess(ctx: Context) {
         val designCap = readDesignCapacity(ctx)
         if (actualCap <= 0 || designCap <= 0) return -1
         val pct = actualCap * 100 / designCap
-        return if (pct in 1..200) pct else -1
+        return if (pct > 0) pct.coerceAtMost(100) else -1
     }
 
     fun readCpuUsageFallback(): Float {

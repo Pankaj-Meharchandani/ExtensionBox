@@ -142,7 +142,7 @@
     <string name="battery_module_time_limit_formatter">%1$dm</string>
     <string name="battery_module_compact_text">%2$s • On: %3$s</string>
     <string name="battery_module_detail_line_1">Battery: %1$d%% • %2$dmA (%3$.1fW) • %4$s\n</string>
-    <string name="battery_module_health_enhanced">\u0020\u0020\u0020Health: %1$d%% (%2$s/%3$d mAh) • %4$d cycles\n</string>
+    <string name="battery_module_health_enhanced">\u0020\u0020\u0020Health: %1$d%% (%2$s/%3$s mAh) • %4$d cycles\n</string>
     <string name="battery_module_health_basic">\u0020\u0020\u0020Health: %1$s • %2$.2fV • %3$s\n</string>
     <string name="battery_module_tech_info">\u0020\u0020\u0020%1$.2fV • %2$s • %3$s\n</string>
     <string name="battery_module_time_left_separator"> • </string>

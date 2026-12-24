@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.drawable.Drawable
 import android.os.BatteryManager
+import android.os.PowerManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -67,7 +68,7 @@ class BatteryModule : Module {
     private var health = 0
     private var status = 0
     private var plugged = 0
-    private var designCap = 4000
+    private var designCap = -1
     private var currentMa = 0
 
     // Enhanced tier data
@@ -95,16 +96,17 @@ class BatteryModule : Module {
     @Composable
     override fun composableContent(ctx: Context, sys: SystemAccess) {
         val isCharge = status == BatteryManager.BATTERY_STATUS_CHARGING
-        val absMa = abs(currentMa)
+        val absMa = abs(currentMa.toLong())
         val watts = absMa * voltage / 1_000_000f
         val remMah = sys.readRemainingCapacity(ctx)
         val tempC = temp / 10f
+        val showAppUsage = Prefs.getBool(ctx, "m_app_usage_enabled", true)
 
         var appBatteryUsage by remember { mutableStateOf<List<AppBatteryUsageInfo>>(emptyList()) }
 
-        LaunchedEffect(Unit) {
+        LaunchedEffect(showAppUsage) {
             withContext(Dispatchers.IO) {
-                appBatteryUsage = getTopAppBatteryUsage(ctx)
+                appBatteryUsage = if (showAppUsage) getTopAppBatteryUsage(ctx) else emptyList()
             }
         }
 
@@ -148,7 +150,7 @@ class BatteryModule : Module {
                 MetricCard(
                     modifier = Modifier.weight(1f),
                     title = "Voltage",
-                    value = String.format(Locale.US, "%.2f V", voltage / 1000f),
+                    value = if (voltage > 0) String.format(Locale.US, "%.2f V", voltage / 1000f) else "—",
                     color = Color(0xFF2979FF)
                 )
             }
@@ -220,7 +222,7 @@ class BatteryModule : Module {
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Power: ${String.format(Locale.US, "%.1f W", watts)} • Temp: ${Fmt.temp(tempC)}",
+                                text = "Power: ${if (voltage > 0 && absMa > 0) String.format(Locale.US, "%.1f W", watts) else "—"} • Temp: ${if (temp > 0) Fmt.temp(tempC) else "—"}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -251,9 +253,9 @@ class BatteryModule : Module {
                         "Health" to healthStr(),
                         "Time Left" to timeLeft(),
                         "Remaining Capacity" to if (remMah > 0) "$remMah mAh" else "—",
-                        "Design Capacity" to "$designCap mAh",
+                        "Design Capacity" to if (designCap > 0) "$designCap mAh" else "—",
                         "Actual Capacity" to if (actualCap > 0) "$actualCap mAh" else "—",
-                        "Technology" to (technology ?: "Li-ion"),
+                        "Technology" to (technology ?: "—"),
                         "Cycle Count" to if (cycleCount >= 0) "$cycleCount" else "—",
                         "Real Health %" to if (realHealthPct > 0) "$realHealthPct%" else "—"
                     )
@@ -305,7 +307,7 @@ class BatteryModule : Module {
                 MetricCard(
                     modifier = Modifier.weight(1f),
                     title = "On Time (${Fmt.duration(totalOnMs)})",
-                    value = "${String.format(Locale.US, "%.1f", onDrain + (if (screenOn) abs(periodStartLevel - level).toFloat() else 0f))}% Drain",
+                    value = "${String.format(Locale.US, "%.1f", onDrain + (if (screenOn) maxOf(0, periodStartLevel - level).toFloat() else 0f))}% Drain",
                     color = MaterialTheme.colorScheme.primary
                 )
                 MetricCard(
@@ -317,9 +319,9 @@ class BatteryModule : Module {
             }
 
             // App Battery Drain Breakdown
-            if (appBatteryUsage.isNotEmpty()) {
+            if (showAppUsage && appBatteryUsage.isNotEmpty()) {
                 Text(
-                    text = "App Battery Drain Breakdown",
+                    text = "App Foreground Time Share",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -653,7 +655,7 @@ class BatteryModule : Module {
         val result = mutableListOf<AppBatteryUsageInfo>()
 
         for ((pkg, timeMs) in appTimeMap) {
-            val pct = (timeMs.toFloat() / totalForegroundMs.toFloat()) * 35f
+            val pct = (timeMs.toFloat() / totalForegroundMs.toFloat()) * 100f
             if (pct >= 0.1f) {
                 val label = try {
                     val info = pm.getApplicationInfo(pkg, 0)
@@ -677,11 +679,25 @@ class BatteryModule : Module {
         this.sys = sys
         designCap = sys.readDesignCapacity(ctx)
 
-        // Initialize screen tracking
-        onAccMs = Prefs.getLong(ctx, "scr_on_acc", 0)
-        offAccMs = 0
-        onDrain = 0f
-        offDrain = 0f
+        // Initialize screen tracking and restore the current boot's counters.
+        val bootId = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+        val resetOnBoot = Prefs.getBool(ctx, "scr_reset_boot", true)
+        val previousBootId = Prefs.getLong(ctx, "scr_boot_id", -1L)
+        val resetForBoot = resetOnBoot && previousBootId != bootId
+        if (resetForBoot) {
+            onAccMs = 0
+            offAccMs = 0
+            onDrain = 0f
+            offDrain = 0f
+        } else {
+            onAccMs = Prefs.getLong(ctx, "scr_on_acc", 0)
+            offAccMs = Prefs.getLong(ctx, "scr_off_acc", 0)
+            onDrain = Prefs.getInt(ctx, "scr_on_drain_tenths", 0) / 10f
+            offDrain = Prefs.getInt(ctx, "scr_off_drain_tenths", 0) / 10f
+        }
+        Prefs.setLong(ctx, "scr_boot_id", bootId)
+        val powerManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        screenOn = powerManager?.isInteractive ?: true
         periodStart = android.os.SystemClock.elapsedRealtime()
         periodStartLevel = level
 
@@ -689,33 +705,44 @@ class BatteryModule : Module {
             override fun onReceive(context: Context, i: Intent) {
                 when(i.action) {
                     Intent.ACTION_BATTERY_CHANGED -> {
+                        val oldStatus = status
+                        val oldPlugged = plugged
                         level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0)
                         temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
                         voltage = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
                         health = i.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)
                         status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
                         plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                        val resetFull = Prefs.getBool(ctx, "scr_reset_full", true)
+                        val resetPlugged = Prefs.getBool(ctx, "scr_reset_plugged", false)
+                        if ((resetFull && status == BatteryManager.BATTERY_STATUS_FULL && oldStatus != status) ||
+                            (resetPlugged && plugged != 0 && oldPlugged == 0)
+                        ) {
+                            resetScreenCounters()
+                        }
                     }
                     Intent.ACTION_SCREEN_OFF -> {
                         val now = android.os.SystemClock.elapsedRealtime()
                         val dt = now - periodStart
-                        val drain = abs(periodStartLevel - level).toFloat()
+                        val drain = maxOf(0, periodStartLevel - level).toFloat()
                         onAccMs += dt
                         onDrain += drain
                         screenOn = false
                         periodStart = now
                         periodStartLevel = level
                         Prefs.setLong(ctx, "scr_on_acc", onAccMs)
+                        persistScreenCounters()
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         val now = android.os.SystemClock.elapsedRealtime()
                         val dt = now - periodStart
-                        val drain = abs(periodStartLevel - level).toFloat()
+                        val drain = maxOf(0, periodStartLevel - level).toFloat()
                         offAccMs += dt
                         offDrain += drain
                         screenOn = true
                         periodStart = now
                         periodStartLevel = level
+                        persistScreenCounters()
                     }
                 }
             }
@@ -738,11 +765,13 @@ class BatteryModule : Module {
             plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         }
         periodStartLevel = level
+        persistScreenCounters()
 
         running = true
     }
 
     override fun stop() {
+        persistScreenCounters()
         if (rcv != null && ctx != null) {
             try {
                 ctx?.unregisterReceiver(rcv!!)
@@ -751,6 +780,24 @@ class BatteryModule : Module {
         }
         rcv = null
         running = false
+    }
+
+    private fun persistScreenCounters() {
+        val c = ctx ?: return
+        Prefs.setLong(c, "scr_on_acc", onAccMs)
+        Prefs.setLong(c, "scr_off_acc", offAccMs)
+        Prefs.setInt(c, "scr_on_drain_tenths", (onDrain * 10f).toInt())
+        Prefs.setInt(c, "scr_off_drain_tenths", (offDrain * 10f).toInt())
+    }
+
+    private fun resetScreenCounters() {
+        onAccMs = 0
+        offAccMs = 0
+        onDrain = 0f
+        offDrain = 0f
+        periodStart = android.os.SystemClock.elapsedRealtime()
+        periodStartLevel = level
+        persistScreenCounters()
     }
 
     override fun tick() {
@@ -777,7 +824,7 @@ class BatteryModule : Module {
                     offDrain = 0f
                     periodStart = android.os.SystemClock.elapsedRealtime()
                     periodStartLevel = level
-                    Prefs.setLong(c, "scr_on_acc", 0)
+                    persistScreenCounters()
                     Prefs.setBool(c, "scr_alert_fired", false)
                 }
                 Prefs.setInt(c, "scr_last_day", today)
@@ -802,7 +849,7 @@ class BatteryModule : Module {
 
     override fun detail(): String {
         val c = ctx ?: return ""
-        val ma = abs(currentMa)
+        val ma = abs(currentMa.toLong())
         val w = ma * voltage / 1_000_000f
         val t = temp / 10f
 
@@ -810,8 +857,14 @@ class BatteryModule : Module {
         sb.append(c.getString(R.string.battery_module_detail_line_1, level, ma, w, Fmt.temp(t)))
 
         if (sys?.isEnhanced() == true && realHealthPct > 0 && cycleCount >= 0) {
-            val design = sys?.readDesignCapacity(ctx!!) ?: 0
-            sb.append(c.getString(R.string.battery_module_health_enhanced, realHealthPct, if (actualCap > 0) actualCap.toString() else c.getString(R.string.battery_module_not_available), design, cycleCount))
+            val design = sys?.readDesignCapacity(ctx!!) ?: -1
+            sb.append(c.getString(
+                R.string.battery_module_health_enhanced,
+                realHealthPct,
+                if (actualCap > 0) actualCap.toString() else c.getString(R.string.battery_module_not_available),
+                if (design > 0) design.toString() else c.getString(R.string.battery_module_not_available),
+                cycleCount
+            ))
         } else {
             sb.append(c.getString(R.string.battery_module_health_basic, healthStr(), voltage / 1000f, statusStr()))
         }
@@ -836,7 +889,7 @@ class BatteryModule : Module {
         sb.append(c.getString(R.string.battery_module_screen_on_label, Fmt.duration(on)))
 
         if (c != null && Prefs.getBool(c, "scr_show_drain", true)) {
-            val curDrain = if (screenOn) abs(periodStartLevel - level).toFloat() else 0f
+            val curDrain = if (screenOn) maxOf(0, periodStartLevel - level).toFloat() else 0f
             val totalOnDrain = onDrain + curDrain
             val onDrainStr = String.format(Locale.US, "%.1f", totalOnDrain)
             val offDrainStr = String.format(Locale.US, "%.1f", offDrain)
@@ -869,7 +922,7 @@ class BatteryModule : Module {
     override fun dataPoints(): LinkedHashMap<String, String> {
         val d = LinkedHashMap<String, String>()
         val c = ctx ?: return d
-        val ma = abs(currentMa)
+        val ma = abs(currentMa.toLong())
         val w = ma * voltage / 1_000_000f
         val t = temp / 10f
 
@@ -896,7 +949,8 @@ class BatteryModule : Module {
         d["battery.status"] = statusStr()
         d["battery.time_left"] = timeLeft()
 
-        d["battery.design_capacity"] = if (sys != null && ctx != null) "${sys?.readDesignCapacity(ctx!!)} mAh" else "$designCap mAh"
+        val reportedDesign = if (sys != null) sys?.readDesignCapacity(c) ?: -1 else designCap
+        d["battery.design_capacity"] = if (reportedDesign > 0) "$reportedDesign mAh" else c.getString(R.string.battery_module_not_available)
         d["battery.technology"] = technology ?: c.getString(R.string.battery_module_not_available)
         d["battery.cycle_count"] = if (cycleCount >= 0) cycleCount.toString() else c.getString(R.string.battery_module_not_available)
         d["battery.real_health_percentage"] = if (realHealthPct > 0) "$realHealthPct%" else c.getString(R.string.battery_module_not_available)
@@ -996,16 +1050,18 @@ class BatteryModule : Module {
 
     private fun timeLeft(): String {
         val c = ctx ?: return ctx?.getString(R.string.battery_module_not_available) ?: ""
-        val ma = abs(currentMa)
+        val ma = abs(currentMa.toLong())
         if (ma < 5) return c.getString(R.string.battery_module_not_available)
         val capacity = if (actualCap > 0) actualCap else designCap
+        if (capacity <= 0) return c.getString(R.string.battery_module_not_available)
+        val measuredRemaining = sys?.readRemainingCapacity(c)?.takeIf { it > 0 }?.toFloat()
+        val remainingMah = measuredRemaining ?: (level / 100f * capacity)
         return if (isCharging()) {
-            val neededMah = (100 - level) / 100f * capacity
-            val hrs = neededMah / ma
+            val neededMah = (capacity - remainingMah).coerceAtLeast(0f)
+            val hrs = neededMah / ma.toFloat()
             c.getString(R.string.battery_module_full_in, formatHours(hrs))
         } else {
-            val remMah = level / 100f * capacity
-            val hrs = remMah / ma
+            val hrs = remainingMah / ma.toFloat()
             c.getString(R.string.battery_module_time_left, formatHours(hrs))
         }
     }
@@ -1035,7 +1091,7 @@ class BatteryModule : Module {
 
     private fun chargeType(): String {
         val c = ctx ?: return ""
-        val ma = abs(currentMa)
+        val ma = abs(currentMa.toLong())
         return when {
             ma > 3000 -> c.getString(R.string.battery_charge_type_rapid)
             ma > 1500 -> c.getString(R.string.battery_charge_type_fast)

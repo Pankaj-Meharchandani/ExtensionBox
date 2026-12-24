@@ -1,14 +1,23 @@
 package com.extensionbox.app.modules
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.extensionbox.app.Fmt
 import com.extensionbox.app.Prefs
 import com.extensionbox.app.R
@@ -17,6 +26,9 @@ import com.extensionbox.app.ui.components.SettingSlider
 import com.extensionbox.app.ui.components.SettingSwitch
 import java.util.LinkedHashMap
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 
 class StepModule : Module, SensorEventListener {
 
@@ -24,7 +36,7 @@ class StepModule : Module, SensorEventListener {
     private var sm: SensorManager? = null
     private var running = false
     private var dailySteps = 0L
-    private var startSteps = -1L
+    private var lastSensorTotal = -1L
 
     override fun key(): String = "steps"
     override fun name(): String = ctx?.getString(R.string.step_module_name) ?: "Step Counter"
@@ -38,12 +50,28 @@ class StepModule : Module, SensorEventListener {
 
     override fun start(ctx: Context, sys: SystemAccess) {
         this.ctx = ctx
+        ensureCurrentDay(ctx)
         dailySteps = Prefs.getLong(ctx, "stp_today", 0)
+        val currentBoot = currentBootId()
+        val savedBoot = Prefs.getLong(ctx, "stp_boot_id", -1L)
+        lastSensorTotal = if (savedBoot == currentBoot) Prefs.getLong(ctx, "stp_last_total", -1L) else -1L
+        Prefs.setLong(ctx, "stp_boot_id", currentBoot)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            running = false
+            return
+        }
+
         sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val s = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         if (s != null) {
-            sm?.registerListener(this, s, SensorManager.SENSOR_DELAY_UI)
-            running = true
+            running = try {
+                sm?.registerListener(this, s, SensorManager.SENSOR_DELAY_UI) == true
+            } catch (_: SecurityException) {
+                false
+            }
         }
     }
 
@@ -54,22 +82,29 @@ class StepModule : Module, SensorEventListener {
     }
 
     override fun tick() {
-        ctx?.let { dailySteps = Prefs.getLong(it, "stp_today", 0) }
+        ctx?.let {
+            ensureCurrentDay(it)
+            dailySteps = Prefs.getLong(it, "stp_today", 0)
+        }
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type == Sensor.TYPE_STEP_COUNTER) {
+            val c = ctx ?: return
+            ensureCurrentDay(c)
             val total = event.values[0].toLong()
-            if (startSteps < 0) {
-                // First event since start
-                startSteps = total
+            if (lastSensorTotal < 0L || total < lastSensorTotal) {
+                // The first event and a reboot/reset establish a new baseline.
+                lastSensorTotal = total
+                Prefs.setLong(c, "stp_last_total", total)
                 return
             }
-            val delta = total - startSteps
+            val delta = total - lastSensorTotal
             if (delta > 0) {
                 dailySteps += delta
-                startSteps = total
-                ctx?.let { Prefs.setLong(it, "stp_today", dailySteps) }
+                lastSensorTotal = total
+                Prefs.setLong(c, "stp_today", dailySteps)
+                Prefs.setLong(c, "stp_last_total", total)
             }
         }
     }
@@ -108,9 +143,27 @@ class StepModule : Module, SensorEventListener {
 
     @androidx.compose.runtime.Composable
     override fun settingsContent(ctx: android.content.Context, sys: com.extensionbox.app.SystemAccess) {
+        var activityPermission by remember {
+            mutableStateOf(
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+            )
+        }
+        val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            activityPermission = granted
+        }
+
         var interval by remember { mutableStateOf(Prefs.getInt(ctx, "stp_interval", 30000).toFloat()) }
         
         Column {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !activityPermission) {
+                Text("Activity recognition permission is required for hardware step counting.")
+                Button(onClick = { permissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+                    Text("Grant activity recognition")
+                }
+                androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            }
+
             SettingSlider(
                 label = ctx.getString(R.string.step_module_update_interval),
                 value = interval,
@@ -182,4 +235,21 @@ class StepModule : Module, SensorEventListener {
         dailySteps = 0
         ctx?.let { Prefs.setLong(it, "stp_today", 0) }
     }
+
+    private fun ensureCurrentDay(context: Context) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getDefault()
+        }.format(Date())
+        val storedDay = Prefs.getString(context, "stp_day", null)
+        if (storedDay != today) {
+            if (!storedDay.isNullOrBlank()) {
+                Prefs.setLong(context, "stp_yesterday", Prefs.getLong(context, "stp_today", 0))
+            }
+            Prefs.setLong(context, "stp_today", 0)
+            Prefs.setString(context, "stp_day", today)
+            dailySteps = 0
+        }
+    }
+
+    private fun currentBootId(): Long = System.currentTimeMillis() - SystemClock.elapsedRealtime()
 }
