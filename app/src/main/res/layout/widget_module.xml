@@ -122,6 +122,15 @@
             android:maxLines="2"
             android:ellipsize="end" />
 
+        <ImageView
+            android:id="@+id/widgetDashboardChart"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:layout_marginTop="6dp"
+            android:scaleType="fitXY"
+            android:visibility="gone"
+            android:contentDescription="@null" />
+
         <TextView
             android:id="@+id/widgetDashboardRule"
             android:layout_width="match_parent"
@@ -136,139 +145,19 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
         android:orientation="vertical"
         android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:id="@+id/widgetAllBatteryIcon"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:padding="9dp"
-                android:scaleType="centerInside"
-                android:background="@drawable/widget_icon_background"
-                android:src="@drawable/ic_widget_battery" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/widgetAllBatteryPrimary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="—"
-                    android:textSize="25sp"
-                    android:textStyle="bold"
-                    android:textColor="#00E676"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-
-                <TextView
-                    android:id="@+id/widgetAllBatterySecondary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="1dp"
-                    android:text="Battery status unavailable"
-                    android:textSize="12sp"
-                    android:textColor="#A6ADC8"
-                    android:fontFamily="sans-serif"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <ProgressBar
-            android:id="@+id/widgetAllBatteryProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="5dp"
-            android:layout_marginTop="8dp"
-            android:max="100"
-            android:progress="0" />
 
         <LinearLayout
             android:id="@+id/widgetAllMetricsRowOne"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:padding="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:background="@drawable/widget_metric_background">
-
-                <ImageView
-                    android:id="@+id/widgetAllConnectionIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:padding="4dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_widget_connection"
-                    android:contentDescription="@null" />
-
-                <TextView
-                    android:id="@+id/widgetAllConnection"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:text="—"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:textColor="#9FA8DA"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:padding="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:background="@drawable/widget_metric_background">
-
-                <ImageView
-                    android:id="@+id/widgetAllRamIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:padding="4dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_widget_memory"
-                    android:contentDescription="@null" />
-
-                <TextView
-                    android:id="@+id/widgetAllRam"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:text="—"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:textColor="#AB47BC"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-            </LinearLayout>
+            <include layout="@layout/widget_metric_battery" />
+            <include layout="@layout/widget_metric_connection" />
         </LinearLayout>
 
         <LinearLayout
@@ -279,71 +168,32 @@
             android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:padding="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:background="@drawable/widget_metric_background">
+            <include layout="@layout/widget_metric_memory" />
+            <include layout="@layout/widget_metric_storage" />
+        </LinearLayout>
 
-                <ImageView
-                    android:id="@+id/widgetAllStorageIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:padding="4dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_widget_storage"
-                    android:contentDescription="@null" />
+        <LinearLayout
+            android:id="@+id/widgetAllMetricsRowThree"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/widgetAllStorage"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:text="—"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:textColor="#FFD600"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-            </LinearLayout>
+            <include layout="@layout/widget_metric_network" />
+            <include layout="@layout/widget_metric_steps" />
+        </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:padding="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:background="@drawable/widget_metric_background">
+        <LinearLayout
+            android:id="@+id/widgetAllMetricsRowFour"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
 
-                <ImageView
-                    android:id="@+id/widgetAllNetworkIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:padding="4dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_widget_network"
-                    android:contentDescription="@null" />
-
-                <TextView
-                    android:id="@+id/widgetAllNetwork"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:text="—"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:textColor="#00B8D4"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-            </LinearLayout>
+            <include layout="@layout/widget_metric_cpu" />
+            <include layout="@layout/widget_metric_data" />
         </LinearLayout>
     </LinearLayout>
 
@@ -401,6 +251,15 @@
             android:fontFamily="sans-serif"
             android:maxLines="5"
             android:ellipsize="end" />
+
+        <ImageView
+            android:id="@+id/widgetVisualChart"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:layout_marginTop="6dp"
+            android:scaleType="fitXY"
+            android:visibility="gone"
+            android:contentDescription="@null" />
     </LinearLayout>
 
     <TextView

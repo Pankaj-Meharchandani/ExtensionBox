@@ -67,7 +67,7 @@
     <string name="ram_module_high_ram_alert_content">RAM at %1$d%%</string>
     <string name="ram_module_interval_formatter">%1$ds</string>
     <string name="ram_module_threshold_formatter">%1$d%%</string>
-    <string name="step_module_name">Step Counter</string>
+    <string name="step_module_name">Steps</string>
     <string name="step_module_description">Steps and distance</string>
     <string name="step_module_compact_text">%1$s</string>
     <string name="step_module_steps">Steps: %1$s / %2$s (%3$.0f%%)\n</string>

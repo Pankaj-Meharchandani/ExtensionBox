@@ -8,7 +8,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Build
@@ -16,8 +20,10 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.extensionbox.app.MainActivity
 import com.extensionbox.app.MonitorService
+import com.extensionbox.app.Prefs
 import com.extensionbox.app.R
 import org.json.JSONObject
 import java.util.LinkedHashMap
@@ -28,6 +34,7 @@ abstract class ModuleWidgetProvider : AppWidgetProvider() {
     protected abstract val widgetKey: String
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
+        ensureMonitorService(context)
         widgetIds.forEach { widgetId ->
             manager.updateAppWidget(widgetId, WidgetRenderer.render(context, widgetKey, widgetId, this::class.java))
         }
@@ -39,6 +46,7 @@ abstract class ModuleWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle
     ) {
+        ensureMonitorService(context)
         manager.updateAppWidget(appWidgetId, WidgetRenderer.render(context, widgetKey, appWidgetId, this::class.java))
     }
 
@@ -93,6 +101,14 @@ abstract class ModuleWidgetProvider : AppWidgetProvider() {
                 manager.getAppWidgetIds(ComponentName(appContext, provider.type)).forEach { widgetId ->
                     manager.updateAppWidget(widgetId, WidgetRenderer.render(appContext, provider.key, widgetId, provider.type))
                 }
+            }
+        }
+    }
+
+    private fun ensureMonitorService(context: Context) {
+        if (Prefs.isRunning(context) && MonitorService.getInstance() == null) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, MonitorService::class.java))
             }
         }
     }
@@ -155,7 +171,7 @@ private object WidgetKeys {
         STORAGE to "Storage",
         CONNECTION to "Connection Info",
         UPTIME to "Uptime",
-        STEPS to "Step Counter",
+        STEPS to "Steps",
         SPEEDTEST to "Speed Test",
         ALL_IN_ONE to "All-in-One Status"
     )
@@ -165,15 +181,20 @@ private object WidgetSnapshotStore {
     private const val PREFS = "extension_box_widget_snapshots"
     private const val PREFIX = "module_"
     private const val UPDATED_PREFIX = "updated_"
+    private const val SAMPLES_PREFIX = "samples_"
 
     fun save(context: Context, key: String, data: Map<String, String>) {
         val json = JSONObject()
         data.forEach { (name, value) -> json.put(name, value) }
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sample = sampleFor(key, data)
+        val previous = prefs.getString(SAMPLES_PREFIX + key, "")
+            .orEmpty().split(',').mapNotNull { it.toFloatOrNull() }
+        val samples = if (sample == null) previous else (previous + sample).takeLast(36)
+        prefs.edit()
             .putString(PREFIX + key, json.toString())
             .putLong(UPDATED_PREFIX + key, System.currentTimeMillis())
+            .putString(SAMPLES_PREFIX + key, samples.joinToString(","))
             .apply()
     }
 
@@ -193,6 +214,38 @@ private object WidgetSnapshotStore {
     fun updatedAt(context: Context, key: String): Long = context.applicationContext
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .getLong(UPDATED_PREFIX + key, 0L)
+
+    fun samples(context: Context, key: String): List<Float> = context.applicationContext
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(SAMPLES_PREFIX + key, "")
+        .orEmpty().split(',').mapNotNull { it.toFloatOrNull() }
+
+    private fun sampleFor(key: String, data: Map<String, String>): Float? {
+        val raw = when (key) {
+            WidgetKeys.BATTERY -> data["battery.level"]
+            WidgetKeys.CPU -> data["cpu.usage"]
+            WidgetKeys.RAM -> data["ram.percentage"]
+            WidgetKeys.STORAGE -> data["storage.percentage"]
+            WidgetKeys.STEPS -> data["steps.today"]
+            WidgetKeys.SCREEN_TIME -> data["screen_time.total_screen_time_ms"]
+                ?: data["screen_time.total_screen_time"]
+            WidgetKeys.NETWORK -> data["net.download"]
+            else -> null
+        } ?: return null
+        val number = raw.replace(Regex("[^0-9.+-]"), "").toFloatOrNull() ?: return null
+        return when {
+            key == WidgetKeys.SCREEN_TIME && data.containsKey("screen_time.total_screen_time_ms") -> number / 60000f
+            key == WidgetKeys.SCREEN_TIME && raw.contains("h") -> {
+                val hours = Regex("(\\d+)h").find(raw)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+                val minutes = Regex("(\\d+)m").find(raw)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+                hours * 60f + minutes
+            }
+            key == WidgetKeys.NETWORK && raw.contains("MB/s") -> number * 1024f
+            key == WidgetKeys.NETWORK && raw.contains("KB/s") -> number
+            key == WidgetKeys.NETWORK && raw.contains("B/s") -> number / 1024f
+            else -> number
+        }
+    }
 }
 
 private object WidgetModeStore {
@@ -269,22 +322,33 @@ private object WidgetRenderer {
             setTextViewText(R.id.widgetDashboardPrimary, visualContent.primary)
             setTextColor(R.id.widgetDashboardPrimary, accent)
             setTextViewText(R.id.widgetDashboardSecondary, visualContent.secondary)
-            setTextViewText(R.id.widgetDashboardDetails, if (compact) "" else detailsFor(content.body))
+            val visualDetails = if (key == WidgetKeys.STEPS) "" else detailsFor(content.body)
+            setTextViewText(R.id.widgetDashboardDetails, if (compact) "" else visualDetails)
             setInt(R.id.widgetDashboardRule, "setBackgroundColor", Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             setViewVisibility(
                 R.id.widgetDashboardDetails,
-                if (compact || detailsFor(content.body).isBlank()) View.GONE else View.VISIBLE
+                if (compact || visualDetails.isBlank()) View.GONE else View.VISIBLE
             )
             setViewVisibility(R.id.widgetDashboardRule, if (compact) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardIcon, if (compact) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardSecondary, if (compact) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardPanel, if (dashboardVisual) View.VISIBLE else View.GONE)
+            val dashboardChart = if (dashboardVisual && !compact) {
+                sparklineBitmap(context, WidgetSnapshotStore.samples(context, key), accent)
+            } else null
+            if (dashboardChart != null) {
+                setImageViewBitmap(R.id.widgetDashboardChart, dashboardChart)
+            }
+            setViewVisibility(
+                R.id.widgetDashboardChart,
+                if (dashboardChart != null) View.VISIBLE else View.GONE
+            )
             setViewVisibility(
                 R.id.widgetAllInOnePanel,
                 if (visual && key == WidgetKeys.ALL_IN_ONE) View.VISIBLE else View.GONE
             )
             if (visual && key == WidgetKeys.ALL_IN_ONE) {
-                renderAllInOnePanel(this, context, compact)
+                renderAllInOnePanel(this, context, compact, widgetId)
             }
             setTextViewText(R.id.widgetVisualPrimary, visualContent.primary)
             setTextViewText(R.id.widgetVisualSecondary, visualContent.secondary)
@@ -301,6 +365,13 @@ private object WidgetRenderer {
                 R.id.widgetVisualPanel,
                 if (visual && !dashboardVisual && key != WidgetKeys.ALL_IN_ONE) View.VISIBLE else View.GONE
             )
+            val visualChart = if (visual && !dashboardVisual && key != WidgetKeys.ALL_IN_ONE && !compact) {
+                sparklineBitmap(context, WidgetSnapshotStore.samples(context, key), accent)
+            } else null
+            if (visualChart != null) {
+                setImageViewBitmap(R.id.widgetVisualChart, visualChart)
+            }
+            setViewVisibility(R.id.widgetVisualChart, if (visualChart != null) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.widgetBody, if (visual) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widgetRoot, openApp(context, key, widgetId))
             setOnClickPendingIntent(R.id.widgetModeToggle, toggleMode(context, provider, widgetId))
@@ -316,6 +387,34 @@ private object WidgetRenderer {
 
     private fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
+
+    private fun sparklineBitmap(context: Context, points: List<Float>, color: Int): Bitmap? {
+        if (points.size < 2) return null
+        val density = context.resources.displayMetrics.density
+        val width = (320 * density).toInt().coerceAtLeast(120)
+        val height = (24 * density).toInt().coerceAtLeast(12)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val min = points.minOrNull() ?: return null
+        val max = points.maxOrNull() ?: return null
+        val range = max - min
+        if (range <= 0f) return null
+        val path = Path()
+        points.forEachIndexed { index, value ->
+            val x = index * width.toFloat() / (points.size - 1)
+            val y = height - ((value - min) / range * (height - 2 * density) + density)
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawPath(path, paint)
+        return bitmap
+    }
 
     private fun compactBody(body: String): String = body
         .lineSequence()
@@ -365,12 +464,15 @@ private object WidgetRenderer {
         }
     )
 
-    private fun renderAllInOnePanel(views: RemoteViews, context: Context, compact: Boolean) {
+    private fun renderAllInOnePanel(views: RemoteViews, context: Context, compact: Boolean, widgetId: Int) {
         val battery = WidgetSnapshotStore.load(context, WidgetKeys.BATTERY)
         val connection = WidgetSnapshotStore.load(context, WidgetKeys.CONNECTION)
         val ram = WidgetSnapshotStore.load(context, WidgetKeys.RAM)
         val storage = WidgetSnapshotStore.load(context, WidgetKeys.STORAGE)
         val network = WidgetSnapshotStore.load(context, WidgetKeys.NETWORK)
+        val steps = WidgetSnapshotStore.load(context, WidgetKeys.STEPS)
+        val cpu = WidgetSnapshotStore.load(context, WidgetKeys.CPU)
+        val data = WidgetSnapshotStore.load(context, WidgetKeys.DATA)
 
         val level = value(battery, "battery.level") ?: "—"
         val batterySecondary = listOfNotNull(
@@ -385,7 +487,10 @@ private object WidgetRenderer {
             ?: compactPair(value(storage, "storage.used"), value(storage, "storage.total"), null)
                 .ifBlank { "No storage data" }
         val networkText = value(network, "net.download")?.let { "↓ $it" } ?: "No network data"
-        val batteryPercent = percent(level)
+        val stepsText = value(steps, "steps.today")?.let { "$it steps" } ?: "No step data"
+        val cpuText = value(cpu, "cpu.usage") ?: "No CPU data"
+        val dataText = value(data, "data.today_total") ?: "No data usage"
+        val expanded = !compact && isExpanded(context, widgetId)
 
         views.setImageViewResource(R.id.widgetAllBatteryIcon, R.drawable.ic_widget_battery)
         views.setInt(R.id.widgetAllBatteryIcon, "setColorFilter", Color.parseColor("#00E676"))
@@ -400,16 +505,25 @@ private object WidgetRenderer {
         views.setTextViewText(R.id.widgetAllRam, ramText)
         views.setTextViewText(R.id.widgetAllStorage, storageText)
         views.setTextViewText(R.id.widgetAllNetwork, networkText)
+        setMetricIcon(views, R.id.widgetAllStepsIcon, R.drawable.ic_widget_steps, moduleAccent(WidgetKeys.STEPS))
+        views.setTextViewText(R.id.widgetAllSteps, stepsText)
+        setMetricIcon(views, R.id.widgetAllCpuIcon, R.drawable.ic_widget_memory, moduleAccent(WidgetKeys.CPU))
+        views.setTextViewText(R.id.widgetAllCpu, cpuText)
+        setMetricIcon(views, R.id.widgetAllDataIcon, R.drawable.ic_widget_data, moduleAccent(WidgetKeys.DATA))
+        views.setTextViewText(R.id.widgetAllData, dataText)
 
-        views.setViewVisibility(R.id.widgetAllBatteryIcon, if (compact) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.widgetAllBatterySecondary, if (compact) View.GONE else View.VISIBLE)
-        views.setViewVisibility(
-            R.id.widgetAllBatteryProgress,
-            if (!compact && batteryPercent != null) View.VISIBLE else View.GONE
-        )
-        views.setViewVisibility(R.id.widgetAllMetricsRowOne, if (compact) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widgetAllBatteryIcon, View.VISIBLE)
+        views.setViewVisibility(R.id.widgetAllBatterySecondary, View.VISIBLE)
+        views.setViewVisibility(R.id.widgetAllMetricsRowOne, View.VISIBLE)
         views.setViewVisibility(R.id.widgetAllMetricsRowTwo, if (compact) View.GONE else View.VISIBLE)
-        batteryPercent?.let { views.setProgressBar(R.id.widgetAllBatteryProgress, 100, it, false) }
+        views.setViewVisibility(R.id.widgetAllMetricsRowThree, if (compact) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widgetAllMetricsRowFour, if (expanded) View.VISIBLE else View.GONE)
+    }
+
+    private fun isExpanded(context: Context, widgetId: Int): Boolean {
+        val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
+            .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        return height >= 240
     }
 
     private fun setMetricIcon(views: RemoteViews, viewId: Int, drawableId: Int, color: Int) {
