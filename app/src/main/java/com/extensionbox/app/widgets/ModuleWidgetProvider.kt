@@ -338,6 +338,23 @@ private object WidgetRenderer {
             val dashboardChart = if (dashboardVisual && !compact) {
                 sparklineBitmap(context, WidgetSnapshotStore.samples(context, key), accent)
             } else null
+            val screenTimePanel = dashboardVisual && key == WidgetKeys.SCREEN_TIME && !compact
+            if (screenTimePanel) {
+                val screenTime = WidgetSnapshotStore.load(context, WidgetKeys.SCREEN_TIME)
+                setTextViewText(R.id.widgetScreenTimeTotal, value(screenTime, "screen_time.total_screen_time") ?: "—")
+                setTextViewText(
+                    R.id.widgetScreenTimeUnlocks,
+                    value(screenTime, "screen_time.total_unlocks")?.let { "$it unlocks today" } ?: "No unlock data"
+                )
+                setTextViewText(R.id.widgetScreenTimeTopApp, value(screenTime, "screen_time.top_app") ?: "No app data")
+                setTextViewText(R.id.widgetScreenTimeTopTime, value(screenTime, "screen_time.top_app_time") ?: "—")
+                if (dashboardChart != null) setImageViewBitmap(R.id.widgetScreenTimeChart, dashboardChart)
+            }
+            setViewVisibility(R.id.widgetScreenTimePanel, if (screenTimePanel) View.VISIBLE else View.GONE)
+            setViewVisibility(
+                R.id.widgetScreenTimeChart,
+                if (screenTimePanel && dashboardChart != null) View.VISIBLE else View.GONE
+            )
             val stepsRing = if (dashboardVisual && key == WidgetKeys.STEPS && !compact) {
                 stepsRingBitmap(context)
             } else null
@@ -350,16 +367,16 @@ private object WidgetRenderer {
             }
             setViewVisibility(
                 R.id.widgetDashboardChart,
-                if (dashboardChart != null && stepsRing == null) View.VISIBLE else View.GONE
+                if (dashboardChart != null && stepsRing == null && !screenTimePanel) View.VISIBLE else View.GONE
             )
-            val iconVisible = !compact && stepsRing == null && key != WidgetKeys.SCREEN_TIME
+            val iconVisible = !compact && stepsRing == null && !screenTimePanel
             setViewVisibility(R.id.widgetDashboardIcon, if (iconVisible) View.VISIBLE else View.GONE)
-            setViewVisibility(R.id.widgetDashboardPrimary, if (stepsRing != null) View.GONE else View.VISIBLE)
-            setViewVisibility(R.id.widgetDashboardSecondary, if (compact || stepsRing != null) View.GONE else View.VISIBLE)
-            setViewVisibility(R.id.widgetDashboardDetails, if (compact || visualDetails.isBlank() || stepsRing != null) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardPrimary, if (stepsRing != null || screenTimePanel) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardSecondary, if (compact || stepsRing != null || screenTimePanel) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardDetails, if (compact || visualDetails.isBlank() || stepsRing != null || screenTimePanel) View.GONE else View.VISIBLE)
             setViewVisibility(
                 R.id.widgetDashboardRule,
-                if (compact || dashboardChart != null || stepsRing != null) View.GONE else View.VISIBLE
+                if (compact || dashboardChart != null || stepsRing != null || screenTimePanel) View.GONE else View.VISIBLE
             )
             setViewVisibility(
                 R.id.widgetAllInOnePanel,
