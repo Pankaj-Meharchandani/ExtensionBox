@@ -325,9 +325,7 @@ private object WidgetRenderer {
             )
             setTextViewText(R.id.widgetModeToggle, if (visual) "TEXT" else "VISUAL")
             setTextViewText(R.id.widgetFooter, if (compact) "Tap for details" else footerFor(context, key))
-            // The Steps ring already fills the card; remove the generic footer so a square
-            // launcher placement is used for the useful content instead of dead space.
-            setViewVisibility(R.id.widgetFooter, if (stepsDashboard) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetFooter, View.VISIBLE)
             setTextViewText(R.id.widgetBody, if (compact) compactBody(content.body) else content.body)
 
             val visualContent = visualContent(context, key)
@@ -465,6 +463,9 @@ private object WidgetRenderer {
             val aspect = height.toFloat() / width.toFloat()
             if (aspect in 0.70f..1.60f) return false
         }
+        // A 2x1 Steps placement is intentionally a compact horizontal card:
+        // show the count, not a ring that would be squeezed by the short height.
+        if (key == WidgetKeys.STEPS && width >= 180 && height in 1..119) return true
         // A narrow but tall card has enough vertical room for a stacked metric,
         // progress bar, and sparkline. Reserve compact mode for genuinely tiny
         // cards instead of discarding useful content just because the width is small.
