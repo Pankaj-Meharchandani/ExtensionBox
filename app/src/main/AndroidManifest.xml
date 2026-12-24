@@ -47,6 +47,7 @@
          Without this, Android 11+ package visibility hides most of them. (Google Play restricts this permission;
          it is fine for GitHub/F-Droid distribution.) -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" xmlns:tools="http://schemas.android.com/tools" tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".ExtensionBoxApp"

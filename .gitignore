@@ -8,3 +8,11 @@ _icon/
 *.jks
 *.keystore
 keystore_base64.txt
+
+# Android Studio / IntelliJ local project files
+.idea/*.iml
+.idea/workspace.xml
+.idea/shelf/
+
+# Kotlin compiler cache
+.kotlin/

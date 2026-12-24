@@ -160,6 +160,7 @@ fun MainApp() {
         currentDestination?.route == "speedtest" -> "Speed Test"
         currentDestination?.route == "sensor_test" -> "Sensor Test"
         currentDestination?.route == "debloat" -> "Debloat Tools"
+        currentDestination?.route == "installer" -> "APK Installer"
         currentDestination?.route == "privacy" -> "Privacy Dashboard"
         currentDestination?.route == Screen.About.route -> Screen.About.title
         else -> ""
@@ -242,6 +243,7 @@ fun MainApp() {
             composable(Screen.Tools.route) { ToolsScreen(onToolClick = { key ->
                 when (key) {
                     "debloat" -> navController.navigate("debloat")
+                    "installer" -> navController.navigate("installer")
                     "privacy" -> navController.navigate("privacy")
                     "speedtest" -> navController.navigate("speedtest")
                     "sensor_test" -> navController.navigate("sensor_test")
@@ -255,6 +257,7 @@ fun MainApp() {
                 ModuleDetailScreen(moduleKey = key, viewModel = dashboardViewModel)
             }
             composable("debloat") { DebloatScreen() }
+            composable("installer") { InstallerScreen() }
             composable("privacy") {
                 val sys = dashboardViewModel.sysAccess.collectAsState().value
                 if (sys != null) {
