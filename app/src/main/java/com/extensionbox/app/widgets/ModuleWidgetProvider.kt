@@ -22,10 +22,15 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.toPath
 import com.extensionbox.app.MainActivity
 import com.extensionbox.app.MonitorService
 import com.extensionbox.app.Prefs
 import com.extensionbox.app.R
+import com.extensionbox.app.ui.ModuleRegistry
 import org.json.JSONObject
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -331,8 +336,13 @@ private object WidgetRenderer {
             val visualContent = visualContent(context, key)
             val dashboardVisual = visual && key != WidgetKeys.ALL_IN_ONE
             val accent = moduleAccent(key)
-            setImageViewResource(R.id.widgetDashboardIcon, dashboardIconRes(key))
-            setInt(R.id.widgetDashboardIcon, "setColorFilter", accent)
+            val dashboardIcon = widgetIconBitmap(context, key, 40, accent)
+            if (dashboardIcon != null) {
+                setImageViewBitmap(R.id.widgetDashboardIcon, dashboardIcon)
+            } else {
+                setImageViewResource(R.id.widgetDashboardIcon, dashboardIconRes(key))
+                setInt(R.id.widgetDashboardIcon, "setColorFilter", accent)
+            }
             setTextViewText(R.id.widgetDashboardPrimary, visualContent.primary)
             setTextColor(R.id.widgetDashboardPrimary, accent)
             setTextViewText(R.id.widgetDashboardSecondary, visualContent.secondary)
@@ -712,24 +722,23 @@ private object WidgetRenderer {
         val expanded = !compact && isExpanded(context, widgetId)
         val selected = WidgetConfigStore.metrics(context, widgetId)
 
-        views.setImageViewResource(R.id.widgetAllBatteryIcon, R.drawable.ic_widget_battery)
-        views.setInt(R.id.widgetAllBatteryIcon, "setColorFilter", Color.parseColor("#00E676"))
+        setMetricIcon(views, context, R.id.widgetAllBatteryIcon, WidgetKeys.BATTERY, Color.parseColor("#00E676"))
         views.setTextViewText(R.id.widgetAllBatteryPrimary, level)
         views.setTextViewText(R.id.widgetAllBatterySecondary, batterySecondary)
         views.setTextColor(R.id.widgetAllBatteryPrimary, Color.parseColor("#00E676"))
-        setMetricIcon(views, R.id.widgetAllConnectionIcon, R.drawable.ic_widget_connection, moduleAccent(WidgetKeys.CONNECTION))
-        setMetricIcon(views, R.id.widgetAllRamIcon, R.drawable.ic_widget_memory, moduleAccent(WidgetKeys.RAM))
-        setMetricIcon(views, R.id.widgetAllStorageIcon, R.drawable.ic_widget_storage, moduleAccent(WidgetKeys.STORAGE))
-        setMetricIcon(views, R.id.widgetAllNetworkIcon, R.drawable.ic_widget_network, moduleAccent(WidgetKeys.NETWORK))
+        setMetricIcon(views, context, R.id.widgetAllConnectionIcon, WidgetKeys.CONNECTION, moduleAccent(WidgetKeys.CONNECTION))
+        setMetricIcon(views, context, R.id.widgetAllRamIcon, WidgetKeys.RAM, moduleAccent(WidgetKeys.RAM))
+        setMetricIcon(views, context, R.id.widgetAllStorageIcon, WidgetKeys.STORAGE, moduleAccent(WidgetKeys.STORAGE))
+        setMetricIcon(views, context, R.id.widgetAllNetworkIcon, WidgetKeys.NETWORK, moduleAccent(WidgetKeys.NETWORK))
         views.setTextViewText(R.id.widgetAllConnection, connectionText)
         views.setTextViewText(R.id.widgetAllRam, ramText)
         views.setTextViewText(R.id.widgetAllStorage, storageText)
         views.setTextViewText(R.id.widgetAllNetwork, networkText)
-        setMetricIcon(views, R.id.widgetAllStepsIcon, R.drawable.ic_widget_steps, moduleAccent(WidgetKeys.STEPS))
+        setMetricIcon(views, context, R.id.widgetAllStepsIcon, WidgetKeys.STEPS, moduleAccent(WidgetKeys.STEPS))
         views.setTextViewText(R.id.widgetAllSteps, stepsText)
-        setMetricIcon(views, R.id.widgetAllCpuIcon, R.drawable.ic_widget_memory, moduleAccent(WidgetKeys.CPU))
+        setMetricIcon(views, context, R.id.widgetAllCpuIcon, WidgetKeys.CPU, moduleAccent(WidgetKeys.CPU))
         views.setTextViewText(R.id.widgetAllCpu, cpuText)
-        setMetricIcon(views, R.id.widgetAllDataIcon, R.drawable.ic_widget_data, moduleAccent(WidgetKeys.DATA))
+        setMetricIcon(views, context, R.id.widgetAllDataIcon, WidgetKeys.DATA, moduleAccent(WidgetKeys.DATA))
         views.setTextViewText(R.id.widgetAllData, dataText)
 
         views.setViewVisibility(R.id.widgetAllBatteryIcon, View.VISIBLE)
@@ -766,9 +775,49 @@ private object WidgetRenderer {
         return height >= 240
     }
 
-    private fun setMetricIcon(views: RemoteViews, viewId: Int, drawableId: Int, color: Int) {
-        views.setImageViewResource(viewId, drawableId)
-        views.setInt(viewId, "setColorFilter", color)
+    private fun setMetricIcon(views: RemoteViews, context: Context, viewId: Int, key: String, color: Int) {
+        val bitmap = widgetIconBitmap(context, key, 24, color)
+        if (bitmap != null) {
+            views.setImageViewBitmap(viewId, bitmap)
+        } else {
+            views.setImageViewResource(viewId, dashboardIconRes(key))
+            views.setInt(viewId, "setColorFilter", color)
+        }
+    }
+
+    /** Renders the same rounded Material ImageVector used by the Compose dashboard. */
+    private fun widgetIconBitmap(context: Context, key: String, sizeDp: Int, color: Int): Bitmap? =
+        runCatching {
+            val vector = ModuleRegistry.iconFor(key)
+            val density = context.resources.displayMetrics.density
+            val size = (sizeDp * density).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                style = Paint.Style.FILL
+            }
+            canvas.save()
+            canvas.scale(size / vector.viewportWidth, size / vector.viewportHeight)
+            drawVectorGroup(canvas, vector.root, paint)
+            canvas.restore()
+            bitmap
+        }.getOrNull()
+
+    private fun drawVectorGroup(canvas: Canvas, group: VectorGroup, paint: Paint) {
+        canvas.save()
+        canvas.translate(group.translationX, group.translationY)
+        canvas.translate(group.pivotX, group.pivotY)
+        canvas.rotate(group.rotation)
+        canvas.scale(group.scaleX, group.scaleY)
+        canvas.translate(-group.pivotX, -group.pivotY)
+        group.forEach { node ->
+            when (node) {
+                is VectorGroup -> drawVectorGroup(canvas, node, paint)
+                is VectorPath -> canvas.drawPath(node.pathData.toPath().asAndroidPath(), paint)
+            }
+        }
+        canvas.restore()
     }
 
     private fun compactPair(used: String?, total: String?, percentage: String?): String {
