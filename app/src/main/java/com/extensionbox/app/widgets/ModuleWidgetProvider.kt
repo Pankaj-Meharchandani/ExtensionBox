@@ -292,12 +292,13 @@ private object WidgetRenderer {
         }
 
         return RemoteViews(context.packageName, R.layout.widget_module).apply {
+            val stepsDashboard = visual && key == WidgetKeys.STEPS && !compact
             setViewPadding(
                 R.id.widgetRoot,
-                dp(context, if (compact) 10 else 14),
-                dp(context, if (compact) 10 else 14),
-                dp(context, if (compact) 10 else 14),
-                dp(context, if (compact) 10 else 14)
+                dp(context, if (compact || stepsDashboard) 10 else 14),
+                dp(context, if (compact || stepsDashboard) 10 else 14),
+                dp(context, if (compact || stepsDashboard) 10 else 14),
+                dp(context, if (compact || stepsDashboard) 10 else 14)
             )
             if (key == WidgetKeys.ALL_IN_ONE) {
                 val background = when (WidgetConfigStore.style(context, widgetId)) {
@@ -324,6 +325,9 @@ private object WidgetRenderer {
             )
             setTextViewText(R.id.widgetModeToggle, if (visual) "TEXT" else "VISUAL")
             setTextViewText(R.id.widgetFooter, if (compact) "Tap for details" else footerFor(context, key))
+            // The Steps ring already fills the card; remove the generic footer so a square
+            // launcher placement is used for the useful content instead of dead space.
+            setViewVisibility(R.id.widgetFooter, if (stepsDashboard) View.GONE else View.VISIBLE)
             setTextViewText(R.id.widgetBody, if (compact) compactBody(content.body) else content.body)
 
             val visualContent = visualContent(context, key)
@@ -377,7 +381,7 @@ private object WidgetRenderer {
                 R.id.widgetScreenTimeChart,
                 if (screenTimePanel && dashboardChart != null) View.VISIBLE else View.GONE
             )
-            val stepsRing = if (dashboardVisual && key == WidgetKeys.STEPS && !compact) {
+            val stepsRing = if (stepsDashboard) {
                 stepsRingBitmap(context)
             } else null
             if (stepsRing != null) {
@@ -488,8 +492,8 @@ private object WidgetRenderer {
         val steps = data["steps.today"]?.replace(",", "")?.toLongOrNull() ?: return null
         val goal = Prefs.getInt(context, "stp_goal", 10_000).coerceAtLeast(1)
         val density = context.resources.displayMetrics.density
-        val size = (112 * density).toInt().coerceAtLeast(96)
-        val stroke = 10f * density
+        val size = (144 * density).toInt().coerceAtLeast(112)
+        val stroke = 11f * density
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val rect = RectF(stroke / 2f, stroke / 2f, size - stroke / 2f, size - stroke / 2f)
@@ -513,13 +517,13 @@ private object WidgetRenderer {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-            textSize = 24f * density
+            textSize = 28f * density
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(166, 173, 200)
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            textSize = 10f * density
+            textSize = 11f * density
         }
         val center = size / 2f
         canvas.drawText(String.format(Locale.US, "%,d", steps), center, center - 1f * density, valuePaint)
