@@ -45,6 +45,9 @@ open class ModuleWidgetProvider : AppWidgetProvider() {
     class AllInOneWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_ALL_IN_ONE }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
+        // Push a valid RemoteViews immediately. Some launchers keep their white loading
+        // placeholder until the first update arrives, so never make them wait on I/O.
+        WidgetRenderer.showLoading(context, manager, widgetIds, widgetKey)
         val pending = goAsync()
         WidgetRenderer.update(context, manager, widgetIds, widgetKey) { pending.finish() }
     }
@@ -112,6 +115,21 @@ private object WidgetRenderer {
     }
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    fun showLoading(
+        context: Context,
+        manager: AppWidgetManager,
+        widgetIds: IntArray,
+        key: String
+    ) {
+        val appContext = context.applicationContext
+        val views = RemoteViews(appContext.packageName, R.layout.widget_module).apply {
+            setTextViewText(R.id.widgetTitle, titleFor(key))
+            setTextViewText(R.id.widgetBody, "Loading…")
+            setOnClickPendingIntent(R.id.widgetRoot, openAppIntent(appContext, key, widgetIds.firstOrNull() ?: 0))
+        }
+        manager.updateAppWidget(widgetIds, views)
+    }
+
     fun update(
         context: Context,
         manager: AppWidgetManager,
@@ -148,19 +166,22 @@ private object WidgetRenderer {
             setTextViewText(R.id.widgetTitle, content.title)
             setTextViewText(R.id.widgetBody, content.body)
 
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("widget_key", key)
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                widgetId,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            setOnClickPendingIntent(R.id.widgetRoot, pendingIntent)
+            setOnClickPendingIntent(R.id.widgetRoot, openAppIntent(context, key, widgetId))
         }
         manager.updateAppWidget(widgetId, views)
+    }
+
+    private fun openAppIntent(context: Context, key: String, requestCode: Int): PendingIntent {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("widget_key", key)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun loadContent(context: Context, key: String): WidgetContent = runBlocking(Dispatchers.IO) {
