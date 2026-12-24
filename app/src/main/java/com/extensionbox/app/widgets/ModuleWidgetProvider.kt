@@ -352,7 +352,8 @@ private object WidgetRenderer {
                 R.id.widgetDashboardChart,
                 if (dashboardChart != null && stepsRing == null) View.VISIBLE else View.GONE
             )
-            setViewVisibility(R.id.widgetDashboardIcon, if (compact || stepsRing != null) View.GONE else View.VISIBLE)
+            val iconVisible = !compact && stepsRing == null && key != WidgetKeys.SCREEN_TIME
+            setViewVisibility(R.id.widgetDashboardIcon, if (iconVisible) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.widgetDashboardPrimary, if (stepsRing != null) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardSecondary, if (compact || stepsRing != null) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardDetails, if (compact || visualDetails.isBlank() || stepsRing != null) View.GONE else View.VISIBLE)
@@ -680,13 +681,8 @@ private object WidgetRenderer {
             )
             WidgetKeys.SCREEN_TIME -> VisualContent(
                 value(data, "screen_time.total_screen_time") ?: "—",
-                listOfNotNull(
-                    value(data, "screen_time.total_unlocks")?.let { "$it unlocks" },
-                    value(data, "screen_time.top_app")?.let { app ->
-                        "Top · $app${value(data, "screen_time.top_app_time")?.let { " · $it" } ?: ""}"
-                    }
-                )
-                    .joinToString(" · ").ifBlank { "Screen time today" },
+                value(data, "screen_time.total_unlocks")?.let { "$it unlocks today" }
+                    ?: "Screen time today",
                 null
             )
             WidgetKeys.SLEEP -> VisualContent(

@@ -314,6 +314,9 @@ private fun loadScreenTimeData(context: Context): ScreenTimeData {
 
     val list = mutableListOf<AppScreenTimeInfo>()
     for ((pkg, time) in rawTimeMap) {
+        // System UI/launcher time is not actionable screen time and often appears as the top app.
+        // Keep the total focused on user-facing apps so the widget and breakdown stay useful.
+        if (isNoiseSystemApp(context, pkg)) continue
         grandTotal += time
         val opens = (launchCounts[pkg] ?: 1).coerceAtLeast(1)
         val avgSession = time / opens
@@ -327,6 +330,19 @@ private fun loadScreenTimeData(context: Context): ScreenTimeData {
         avgTimePerUnlockMs = avgPerUnlock,
         usageList = list.sortedByDescending { it.totalTimeMs }
     )
+}
+
+private fun isNoiseSystemApp(context: Context, packageName: String): Boolean {
+    val normalized = packageName.lowercase(Locale.US)
+    if (normalized.contains("systemui") || normalized.contains("launcher")) return true
+    val info = runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
+        ?: return false
+    val isSystem = (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+    if (!isSystem) return false
+    val label = runCatching { context.packageManager.getApplicationLabel(info).toString() }
+        .getOrDefault("")
+        .lowercase(Locale.US)
+    return label.contains("system") || label.contains("home screen") || label.contains("launcher")
 }
 
 @Composable
