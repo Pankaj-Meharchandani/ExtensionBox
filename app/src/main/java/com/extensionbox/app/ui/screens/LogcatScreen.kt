@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,12 +58,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.extensionbox.app.ui.components.AppCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
 private enum class LogLevel(val label: String) {
     ALL("All"), ERROR("Errors"), WARNING("Warnings")
+}
+
+private enum class LogSeverity(val marker: String) {
+    VERBOSE("V"), DEBUG("D"), INFO("I"), WARNING("W"), ERROR("E")
+}
+
+private fun hasLogLevel(line: String, level: Char): Boolean =
+    line.contains(" $level ") || line.contains(" $level/")
+
+private fun severityOf(line: String): LogSeverity = when {
+    hasLogLevel(line, 'E') || hasLogLevel(line, 'F') -> LogSeverity.ERROR
+    hasLogLevel(line, 'W') -> LogSeverity.WARNING
+    hasLogLevel(line, 'I') -> LogSeverity.INFO
+    hasLogLevel(line, 'D') -> LogSeverity.DEBUG
+    else -> LogSeverity.VERBOSE
 }
 
 private data class LogcatResult(
@@ -80,6 +99,9 @@ fun LogcatScreen() {
     var level by remember { mutableStateOf(LogLevel.ALL) }
     var loading by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf(true) }
+    var followLatest by remember { mutableStateOf(true) }
+    val listState = rememberLazyListState()
 
     fun refresh() {
         if (loading) return
@@ -93,13 +115,27 @@ fun LogcatScreen() {
 
     LaunchedEffect(Unit) { refresh() }
 
+    LaunchedEffect(live) {
+        while (live) {
+            delay(2_000)
+            refresh()
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+            .collect { (scrolling, canScrollForward) ->
+                if (scrolling) followLatest = !canScrollForward
+            }
+    }
+
     val visibleLines = remember(result.lines, query, level) {
         result.lines.filter { line ->
             val matchesQuery = query.isBlank() || line.contains(query, ignoreCase = true)
             val matchesLevel = when (level) {
                 LogLevel.ALL -> true
-                LogLevel.ERROR -> line.contains(" E/") || line.contains(" F/")
-                LogLevel.WARNING -> line.contains(" W/")
+                LogLevel.ERROR -> hasLogLevel(line, 'E') || hasLogLevel(line, 'F')
+                LogLevel.WARNING -> hasLogLevel(line, 'W')
             }
             matchesQuery && matchesLevel
         }
@@ -159,7 +195,10 @@ fun LogcatScreen() {
             } else null
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             LogLevel.entries.forEach { option ->
                 FilterChip(
                     selected = level == option,
@@ -173,7 +212,11 @@ fun LogcatScreen() {
                     colors = FilterChipDefaults.filterChipColors()
                 )
             }
-            Spacer(Modifier.weight(1f))
+            FilterChip(
+                selected = live,
+                onClick = { live = !live },
+                label = { Text("Live") }
+            )
             IconButton(
                 onClick = {
                     clipboard.setText(AnnotatedString(visibleLines.joinToString("\n")))
@@ -204,31 +247,66 @@ fun LogcatScreen() {
                 )
             }
         } else {
+            LaunchedEffect(visibleLines.size, visibleLines.lastOrNull(), followLatest) {
+                if (followLatest && visibleLines.isNotEmpty()) {
+                    listState.animateScrollToItem(visibleLines.lastIndex)
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
+                state = listState,
                 contentPadding = PaddingValues(bottom = 100.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 itemsIndexed(visibleLines, key = { index, _ -> index }) { _, line ->
-                    val tint = when {
-                        line.contains(" E/") || line.contains(" F/") -> MaterialTheme.colorScheme.error
-                        line.contains(" W/") -> MaterialTheme.colorScheme.tertiary
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    val severity = severityOf(line)
+                    val markerColor = when (severity) {
+                        LogSeverity.ERROR -> MaterialTheme.colorScheme.error
+                        LogSeverity.WARNING -> MaterialTheme.colorScheme.tertiary
+                        LogSeverity.INFO -> MaterialTheme.colorScheme.primary
+                        LogSeverity.DEBUG -> MaterialTheme.colorScheme.secondary
+                        LogSeverity.VERBOSE -> MaterialTheme.colorScheme.outline
                     }
-                    Text(
-                        text = line,
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
                             .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        color = tint,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp
-                    )
+                    ) {
+                        Text(
+                            text = severity.marker,
+                            modifier = Modifier
+                                .background(markerColor)
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
+                        Text(
+                            text = line,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+            if (!followLatest) {
+                TextButton(
+                    onClick = {
+                        followLatest = true
+                        scope.launch { listState.animateScrollToItem(visibleLines.lastIndex) }
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Jump to latest")
                 }
             }
         }
