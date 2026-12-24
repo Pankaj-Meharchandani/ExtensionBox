@@ -326,9 +326,20 @@ private object WidgetRenderer {
             val visualDetails = when (key) {
                 WidgetKeys.STEPS -> ""
                 WidgetKeys.SCREEN_TIME -> screenTimeDetails(context)
-                else -> detailsFor(content.body)
+                else -> metricDetails(context, key, content.body)
             }
             setTextViewText(R.id.widgetDashboardDetails, if (compact) "" else visualDetails)
+            if (visualContent.progress != null) {
+                setProgressBar(R.id.widgetDashboardProgress, 100, visualContent.progress, false)
+            }
+            setViewVisibility(
+                R.id.widgetDashboardProgress,
+                if (!compact && dashboardVisual && visualContent.progress != null && key != WidgetKeys.STEPS && key != WidgetKeys.SCREEN_TIME) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
+            )
             setInt(R.id.widgetDashboardRule, "setBackgroundColor", Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             setViewVisibility(
                 R.id.widgetDashboardDetails,
@@ -526,6 +537,61 @@ private object WidgetRenderer {
             topApp?.let { app -> "Top app · $app${topTime?.let { " · $it" } ?: ""}" },
             avgUnlock?.let { "Avg / unlock · $it" }
         ).joinToString("\n")
+    }
+
+    private fun metricDetails(context: Context, key: String, fallback: String): String {
+        val data = WidgetSnapshotStore.load(context, key)
+        return when (key) {
+            WidgetKeys.BATTERY -> listOfNotNull(
+                value(data, "battery.charge_current") ?: value(data, "battery.discharge_rate"),
+                value(data, "battery.temp"),
+                value(data, "battery.time_left")?.let { "Time left · $it" }
+            ).joinToString(" · ")
+            WidgetKeys.THERMAL -> listOfNotNull(
+                value(data, "thermal.cpu_temp")?.let { "CPU $it" },
+                value(data, "thermal.battery_temp")?.let { "Battery $it" }
+            ).joinToString(" · ")
+            WidgetKeys.CPU -> listOfNotNull(
+                value(data, "cpu.temperature")?.let { "Temp $it" },
+                value(data, "gpu.load")?.let { "GPU $it" }
+            ).joinToString(" · ")
+            WidgetKeys.RAM -> listOfNotNull(
+                value(data, "ram.used")?.let { "Used $it" },
+                value(data, "ram.available")?.let { "Free $it" }
+            ).joinToString(" · ")
+            WidgetKeys.STORAGE -> listOfNotNull(
+                value(data, "storage.used")?.let { "Used $it" },
+                value(data, "storage.free")?.let { "Free $it" }
+            ).joinToString(" · ")
+            WidgetKeys.NETWORK -> listOfNotNull(
+                value(data, "net.upload")?.let { "Upload ↑ $it" },
+                value(data, "net.latency")?.let { "Latency $it" }
+            ).joinToString(" · ")
+            WidgetKeys.DATA -> listOfNotNull(
+                value(data, "data.today_wifi")?.let { "Wi‑Fi $it" },
+                value(data, "data.today_mobile")?.let { "Mobile $it" },
+                value(data, "data.month_total")?.let { "Month $it" }
+            ).joinToString(" · ")
+            WidgetKeys.CONNECTION -> listOfNotNull(
+                value(data, "conn.speed"),
+                value(data, "conn.rssi")?.let { "Signal $it" },
+                value(data, "conn.vpn")?.let { "VPN $it" }
+            ).joinToString(" · ")
+            WidgetKeys.SLEEP -> listOfNotNull(
+                value(data, "sleep.deep_time")?.let { "Deep $it" },
+                value(data, "sleep.awake_time")?.let { "Awake $it" }
+            ).joinToString(" · ")
+            WidgetKeys.UNLOCK -> value(data, "unlock.yesterday")?.let { "Yesterday · $it" }.orEmpty()
+            WidgetKeys.UPTIME -> listOfNotNull(
+                value(data, "uptime.reboots")?.let { "$it reboots" },
+                value(data, "uptime.boot_time")?.let { "Booted $it" }
+            ).joinToString(" · ")
+            WidgetKeys.SPEEDTEST -> listOfNotNull(
+                value(data, "speedtest.upload")?.let { "Upload ↑ $it" },
+                value(data, "speedtest.ping")?.let { "Ping $it" }
+            ).joinToString(" · ")
+            else -> detailsFor(fallback)
+        }.ifBlank { detailsFor(fallback) }
     }
 
     private fun dashboardIconRes(key: String): Int = when (key) {
