@@ -7,6 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import com.extensionbox.app.MainActivity
 import com.extensionbox.app.MonitorService
@@ -20,11 +23,37 @@ abstract class ModuleWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
         widgetIds.forEach { widgetId ->
-            manager.updateAppWidget(widgetId, WidgetRenderer.render(context, widgetKey, widgetId))
+            manager.updateAppWidget(widgetId, WidgetRenderer.render(context, widgetKey, widgetId, this::class.java))
         }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        manager.updateAppWidget(appWidgetId, WidgetRenderer.render(context, widgetKey, appWidgetId, this::class.java))
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { WidgetModeStore.remove(context, it) }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action != ACTION_TOGGLE_MODE) return
+        val widgetId = intent.getIntExtra(EXTRA_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        WidgetModeStore.toggle(context, widgetId)
+        val manager = AppWidgetManager.getInstance(context)
+        manager.updateAppWidget(widgetId, WidgetRenderer.render(context, widgetKey, widgetId, this::class.java))
+    }
+
     companion object {
+        const val ACTION_TOGGLE_MODE = "com.extensionbox.app.widgets.TOGGLE_MODE"
+        const val EXTRA_WIDGET_ID = "widget_id"
+
         private val providers = listOf(
             ProviderSpec(BatteryWidgetProvider::class.java, WidgetKeys.BATTERY),
             ProviderSpec(ThermalWidgetProvider::class.java, WidgetKeys.THERMAL),
@@ -56,11 +85,12 @@ abstract class ModuleWidgetProvider : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(appContext)
             providers.forEach { provider ->
                 manager.getAppWidgetIds(ComponentName(appContext, provider.type)).forEach { widgetId ->
-                    manager.updateAppWidget(widgetId, WidgetRenderer.render(appContext, provider.key, widgetId))
+                    manager.updateAppWidget(widgetId, WidgetRenderer.render(appContext, provider.key, widgetId, provider.type))
                 }
             }
         }
     }
+
 }
 
 class BatteryWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.BATTERY }
@@ -159,8 +189,34 @@ private object WidgetSnapshotStore {
         .getLong(UPDATED_PREFIX + key, 0L)
 }
 
+private object WidgetModeStore {
+    private const val PREFS = "extension_box_widget_modes"
+    private const val PREFIX = "visual_"
+
+    fun isVisual(context: Context, widgetId: Int): Boolean = context.applicationContext
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(PREFIX + widgetId, true)
+
+    fun toggle(context: Context, widgetId: Int) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(PREFIX + widgetId, !prefs.getBoolean(PREFIX + widgetId, true)).apply()
+    }
+
+    fun remove(context: Context, widgetId: Int) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(PREFIX + widgetId).apply()
+    }
+}
+
 private object WidgetRenderer {
-    fun render(context: Context, key: String, widgetId: Int): RemoteViews {
+    fun render(
+        context: Context,
+        key: String,
+        widgetId: Int,
+        provider: Class<out ModuleWidgetProvider>
+    ): RemoteViews {
+        val visual = WidgetModeStore.isVisual(context, widgetId)
+        val compact = isCompact(context, widgetId)
         val content = if (key == WidgetKeys.ALL_IN_ONE) {
             renderAllInOne(context)
         } else {
@@ -173,8 +229,16 @@ private object WidgetRenderer {
         }
 
         return RemoteViews(context.packageName, R.layout.widget_module).apply {
+            setViewPadding(
+                R.id.widgetRoot,
+                dp(context, if (compact) 10 else 14),
+                dp(context, if (compact) 10 else 14),
+                dp(context, if (compact) 10 else 14),
+                dp(context, if (compact) 10 else 14)
+            )
             setTextViewText(R.id.widgetTitle, content.title)
             setTextViewText(R.id.widgetBody, content.body)
+            setTextViewTextSize(R.id.widgetTitle, TypedValue.COMPLEX_UNIT_SP, if (compact) 14f else 16f)
             val status = statusFor(context, key)
             setTextViewText(R.id.widgetStatus, status)
             setTextColor(
@@ -187,10 +251,228 @@ private object WidgetRenderer {
                     }
                 )
             )
-            setTextViewText(R.id.widgetFooter, footerFor(context, key))
+            setTextViewText(R.id.widgetModeToggle, if (visual) "TEXT" else "VISUAL")
+            setTextViewText(R.id.widgetFooter, if (compact) "Tap for details" else footerFor(context, key))
+            setTextViewText(R.id.widgetBody, if (compact) compactBody(content.body) else content.body)
+
+            val visualContent = visualContent(context, key)
+            val dashboardVisual = visual && key != WidgetKeys.ALL_IN_ONE
+            val accent = moduleAccent(key)
+            setImageViewResource(R.id.widgetDashboardIcon, dashboardIconRes(key))
+            setInt(R.id.widgetDashboardIcon, "setColorFilter", accent)
+            setTextViewText(R.id.widgetDashboardPrimary, visualContent.primary)
+            setTextColor(R.id.widgetDashboardPrimary, accent)
+            setTextViewText(R.id.widgetDashboardSecondary, visualContent.secondary)
+            setTextViewText(R.id.widgetDashboardDetails, if (compact) "" else detailsFor(content.body))
+            setInt(R.id.widgetDashboardRule, "setBackgroundColor", Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            setViewVisibility(
+                R.id.widgetDashboardDetails,
+                if (compact || detailsFor(content.body).isBlank()) View.GONE else View.VISIBLE
+            )
+            setViewVisibility(R.id.widgetDashboardRule, if (compact) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardIcon, if (compact) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardSecondary, if (compact) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardPanel, if (dashboardVisual) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.widgetVisualPrimary, visualContent.primary)
+            setTextViewText(R.id.widgetVisualSecondary, visualContent.secondary)
+            setTextViewText(R.id.widgetVisualDetails, if (compact) "" else detailsFor(content.body))
+            setViewVisibility(
+                R.id.widgetVisualDetails,
+                if (compact || detailsFor(content.body).isBlank()) View.GONE else View.VISIBLE
+            )
+            setViewVisibility(R.id.widgetVisualProgress, if (visualContent.progress == null) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetVisualSecondary, if (compact) View.GONE else View.VISIBLE)
+            if (compact) setViewVisibility(R.id.widgetVisualProgress, View.GONE)
+            visualContent.progress?.let { setProgressBar(R.id.widgetVisualProgress, 100, it, false) }
+            setViewVisibility(R.id.widgetVisualPanel, if (visual && !dashboardVisual) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.widgetBody, if (visual) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widgetRoot, openApp(context, key, widgetId))
+            setOnClickPendingIntent(R.id.widgetModeToggle, toggleMode(context, provider, widgetId))
         }
     }
+
+    private fun isCompact(context: Context, widgetId: Int): Boolean {
+        val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
+        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        return (width in 1..179) || (height in 1..99)
+    }
+
+    private fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
+    private fun compactBody(body: String): String = body
+        .lineSequence()
+        .take(1)
+        .joinToString("\n")
+
+    private fun detailsFor(body: String): String = body
+        .lineSequence()
+        .drop(1)
+        .take(3)
+        .joinToString("\n")
+
+    private fun dashboardIconRes(key: String): Int = when (key) {
+        WidgetKeys.BATTERY -> R.drawable.ic_widget_battery
+        WidgetKeys.THERMAL -> R.drawable.ic_widget_thermometer
+        WidgetKeys.CPU, WidgetKeys.RAM -> R.drawable.ic_widget_memory
+        WidgetKeys.SCREEN_TIME -> R.drawable.ic_widget_schedule
+        WidgetKeys.SLEEP -> R.drawable.ic_widget_sleep
+        WidgetKeys.NETWORK -> R.drawable.ic_widget_network
+        WidgetKeys.DATA -> R.drawable.ic_widget_data
+        WidgetKeys.UNLOCK -> R.drawable.ic_widget_unlock
+        WidgetKeys.STORAGE -> R.drawable.ic_widget_storage
+        WidgetKeys.CONNECTION -> R.drawable.ic_widget_connection
+        WidgetKeys.UPTIME -> R.drawable.ic_widget_uptime
+        WidgetKeys.STEPS -> R.drawable.ic_widget_steps
+        WidgetKeys.SPEEDTEST -> R.drawable.ic_widget_speed
+        else -> R.drawable.ic_widget_dashboard
+    }
+
+    private fun moduleAccent(key: String): Int = Color.parseColor(
+        when (key) {
+            WidgetKeys.BATTERY -> "#00E676"
+            WidgetKeys.THERMAL -> "#FF6D00"
+            WidgetKeys.CPU -> "#03A9F4"
+            WidgetKeys.RAM -> "#AB47BC"
+            WidgetKeys.SCREEN_TIME -> "#26A69A"
+            WidgetKeys.SLEEP -> "#7E57C2"
+            WidgetKeys.NETWORK -> "#00B8D4"
+            WidgetKeys.DATA -> "#00C853"
+            WidgetKeys.UNLOCK -> "#EC407A"
+            WidgetKeys.STORAGE -> "#FFD600"
+            WidgetKeys.CONNECTION -> "#9FA8DA"
+            WidgetKeys.UPTIME -> "#536DFE"
+            WidgetKeys.STEPS -> "#2979FF"
+            WidgetKeys.SPEEDTEST -> "#00B0FF"
+            else -> "#CDD6F4"
+        }
+    )
+
+    private fun toggleMode(context: Context, provider: Class<out ModuleWidgetProvider>, widgetId: Int): PendingIntent {
+        val intent = Intent(context, provider).apply {
+            action = ModuleWidgetProvider.ACTION_TOGGLE_MODE
+            putExtra(ModuleWidgetProvider.EXTRA_WIDGET_ID, widgetId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            widgetId + 100_000,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun visualContent(context: Context, key: String): VisualContent {
+        val data = WidgetSnapshotStore.load(context, key)
+        if (data.isEmpty() && key != WidgetKeys.ALL_IN_ONE) {
+            return VisualContent("No data yet", "Open ExtensionBox to start monitoring", null)
+        }
+        return when (key) {
+            WidgetKeys.BATTERY -> VisualContent(
+                value(data, "battery.level") ?: "—",
+                listOfNotNull(value(data, "battery.status"), value(data, "battery.temp"))
+                    .joinToString(" · ").ifBlank { "Battery" },
+                percent(value(data, "battery.level"))
+            )
+            WidgetKeys.THERMAL -> VisualContent(
+                value(data, "thermal.max_temp") ?: value(data, "thermal.battery_temp") ?: "—",
+                value(data, "thermal.status") ?: "Temperature",
+                percent(value(data, "thermal.max_temp"), 60f)
+            )
+            WidgetKeys.CPU -> VisualContent(
+                value(data, "cpu.usage") ?: "—",
+                listOfNotNull(value(data, "cpu.temperature")?.let { "Temp $it" }, value(data, "gpu.load")?.let { "GPU $it" })
+                    .joinToString(" · ").ifBlank { "CPU usage" },
+                percent(value(data, "cpu.usage"))
+            )
+            WidgetKeys.RAM -> VisualContent(
+                value(data, "ram.percentage") ?: value(data, "ram.used") ?: "—",
+                listOfNotNull(value(data, "ram.used"), value(data, "ram.total"))
+                    .joinToString(" / ").ifBlank { "Memory used" },
+                percent(value(data, "ram.percentage"))
+            )
+            WidgetKeys.SCREEN_TIME -> VisualContent(
+                value(data, "screen_time.total_screen_time") ?: "—",
+                listOfNotNull(value(data, "screen_time.total_unlocks")?.let { "$it unlocks" }, value(data, "screen_time.top_app"))
+                    .joinToString(" · ").ifBlank { "Screen time today" },
+                null
+            )
+            WidgetKeys.SLEEP -> VisualContent(
+                value(data, "sleep.deep_percentage") ?: "—",
+                value(data, "sleep.deep_time")?.let { "Deep sleep · $it" } ?: "Device sleep",
+                percent(value(data, "sleep.deep_percentage"))
+            )
+            WidgetKeys.NETWORK -> VisualContent(
+                value(data, "net.download") ?: "—",
+                value(data, "net.upload")?.let { "Upload ↑ $it" } ?: "Download speed",
+                null
+            )
+            WidgetKeys.DATA -> VisualContent(
+                value(data, "data.today_total") ?: "—",
+                value(data, "data.month_total")?.let { "This month · $it" } ?: "Data used today",
+                null
+            )
+            WidgetKeys.UNLOCK -> VisualContent(
+                value(data, "unlock.today") ?: "—",
+                value(data, "unlock.yesterday")?.let { "Yesterday · $it" } ?: "Unlocks today",
+                null
+            )
+            WidgetKeys.STORAGE -> VisualContent(
+                value(data, "storage.percentage") ?: "—",
+                value(data, "storage.free")?.let { "Free · $it" } ?: "Storage used",
+                percent(value(data, "storage.percentage"))
+            )
+            WidgetKeys.CONNECTION -> VisualContent(
+                value(data, "conn.type") ?: "—",
+                listOfNotNull(value(data, "conn.ssid"), value(data, "conn.carrier"), value(data, "conn.rssi")?.let { "Signal $it" })
+                    .joinToString(" · ").ifBlank { "Connection" },
+                null
+            )
+            WidgetKeys.UPTIME -> VisualContent(
+                value(data, "uptime.duration") ?: "—",
+                value(data, "uptime.boot_time")?.let { "Booted $it" } ?: "Device uptime",
+                null
+            )
+            WidgetKeys.STEPS -> VisualContent(
+                value(data, "steps.today") ?: "—",
+                value(data, "steps.yesterday")?.let { "Yesterday · $it" } ?: "Steps today",
+                null
+            )
+            WidgetKeys.SPEEDTEST -> VisualContent(
+                value(data, "speedtest.download") ?: "—",
+                listOfNotNull(value(data, "speedtest.upload")?.let { "↑ $it" }, value(data, "speedtest.ping")?.let { "Ping $it" })
+                    .joinToString(" · ").ifBlank { "Last speed test" },
+                null
+            )
+            WidgetKeys.ALL_IN_ONE -> {
+                val battery = WidgetSnapshotStore.load(context, WidgetKeys.BATTERY)
+                val connection = WidgetSnapshotStore.load(context, WidgetKeys.CONNECTION)
+                val ram = WidgetSnapshotStore.load(context, WidgetKeys.RAM)
+                val batteryLevel = value(battery, "battery.level")
+                val connectionType = value(connection, "conn.type")
+                VisualContent(
+                    batteryLevel ?: connectionType ?: value(ram, "ram.percentage") ?: "—",
+                    listOfNotNull(
+                        compactConnection(connection).ifBlank { null },
+                        value(ram, "ram.percentage")?.let { "RAM $it" }
+                    ).joinToString(" · ").ifBlank { "Open ExtensionBox to start monitoring" },
+                    percent(batteryLevel)
+                )
+            }
+            else -> VisualContent(data.entries.firstOrNull()?.value ?: "—", "ExtensionBox", null)
+        }
+    }
+
+    private fun percent(raw: String?, scale: Float = 100f): Int? {
+        val number = raw?.replace(Regex("[^0-9.+-]"), "")?.toFloatOrNull() ?: return null
+        return (number / scale * 100f).toInt().coerceIn(0, 100)
+    }
+
+    private data class VisualContent(
+        val primary: String,
+        val secondary: String,
+        val progress: Int?
+    )
 
     private fun renderAllInOne(context: Context): WidgetContent {
         val body = listOf(
