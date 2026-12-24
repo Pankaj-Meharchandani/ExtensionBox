@@ -13,6 +13,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Build
@@ -329,19 +330,31 @@ private object WidgetRenderer {
                 R.id.widgetDashboardDetails,
                 if (compact || visualDetails.isBlank()) View.GONE else View.VISIBLE
             )
-            setViewVisibility(R.id.widgetDashboardRule, if (compact) View.GONE else View.VISIBLE)
-            setViewVisibility(R.id.widgetDashboardIcon, if (compact) View.GONE else View.VISIBLE)
-            setViewVisibility(R.id.widgetDashboardSecondary, if (compact) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardPanel, if (dashboardVisual) View.VISIBLE else View.GONE)
             val dashboardChart = if (dashboardVisual && !compact) {
                 sparklineBitmap(context, WidgetSnapshotStore.samples(context, key), accent)
             } else null
+            val stepsRing = if (dashboardVisual && key == WidgetKeys.STEPS && !compact) {
+                stepsRingBitmap(context)
+            } else null
+            if (stepsRing != null) {
+                setImageViewBitmap(R.id.widgetDashboardRing, stepsRing)
+            }
+            setViewVisibility(R.id.widgetDashboardRing, if (stepsRing != null) View.VISIBLE else View.GONE)
             if (dashboardChart != null) {
                 setImageViewBitmap(R.id.widgetDashboardChart, dashboardChart)
             }
             setViewVisibility(
                 R.id.widgetDashboardChart,
-                if (dashboardChart != null) View.VISIBLE else View.GONE
+                if (dashboardChart != null && stepsRing == null) View.VISIBLE else View.GONE
+            )
+            setViewVisibility(R.id.widgetDashboardIcon, if (compact || stepsRing != null) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardPrimary, if (stepsRing != null) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardSecondary, if (compact || stepsRing != null) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widgetDashboardDetails, if (compact || visualDetails.isBlank() || stepsRing != null) View.GONE else View.VISIBLE)
+            setViewVisibility(
+                R.id.widgetDashboardRule,
+                if (compact || dashboardChart != null || stepsRing != null) View.GONE else View.VISIBLE
             )
             setViewVisibility(
                 R.id.widgetAllInOnePanel,
@@ -405,6 +418,16 @@ private object WidgetRenderer {
             val y = height - ((value - min) / range * (height - 2 * density) + density)
             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        val fillPath = Path(path).apply {
+            lineTo(width.toFloat(), height.toFloat())
+            lineTo(0f, height.toFloat())
+            close()
+        }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = Color.argb(64, Color.red(color), Color.green(color), Color.blue(color))
+            style = Paint.Style.FILL
+        }
+        canvas.drawPath(fillPath, fillPaint)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             style = Paint.Style.STROKE
@@ -413,6 +436,50 @@ private object WidgetRenderer {
             strokeJoin = Paint.Join.ROUND
         }
         canvas.drawPath(path, paint)
+        return bitmap
+    }
+
+    private fun stepsRingBitmap(context: Context): Bitmap? {
+        val data = WidgetSnapshotStore.load(context, WidgetKeys.STEPS)
+        val steps = data["steps.today"]?.replace(",", "")?.toLongOrNull() ?: return null
+        val goal = Prefs.getInt(context, "stp_goal", 10_000).coerceAtLeast(1)
+        val density = context.resources.displayMetrics.density
+        val size = (112 * density).toInt().coerceAtLeast(96)
+        val stroke = 10f * density
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val rect = RectF(stroke / 2f, stroke / 2f, size - stroke / 2f, size - stroke / 2f)
+        val accent = moduleAccent(WidgetKeys.STEPS)
+        val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(48, 48, 68)
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+        }
+        val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawArc(rect, -90f, 360f, false, backgroundPaint)
+        val progress = (steps.toFloat() / goal.toFloat()).coerceIn(0f, 1f)
+        canvas.drawArc(rect, -90f, progress * 360f, false, progressPaint)
+
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            textSize = 24f * density
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(166, 173, 200)
+            textAlign = Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            textSize = 10f * density
+        }
+        val center = size / 2f
+        canvas.drawText(String.format(Locale.US, "%,d", steps), center, center - 1f * density, valuePaint)
+        canvas.drawText("STEPS", center, center + 18f * density, labelPaint)
         return bitmap
     }
 
