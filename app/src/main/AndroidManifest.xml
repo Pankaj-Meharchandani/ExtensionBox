@@ -96,7 +96,14 @@
                 android:resource="@xml/widget_battery_info" />
         </receiver>
 
+        <!--
+            Intentionally hidden from the launcher picker to keep the widget list focused.
+            Keep these providers and their modules for in-app use; do not re-enable without
+            revisiting the launcher widget set: Thermals, CPU, Device Sleep, Unlock Counter,
+            Uptime, and Speed Test.
+        -->
         <receiver android:name=".widgets.ThermalWidgetProvider"
+            android:enabled="false"
             android:exported="true"
             android:label="Thermals">
             <intent-filter>
@@ -107,6 +114,7 @@
         </receiver>
 
         <receiver android:name=".widgets.CpuWidgetProvider"
+            android:enabled="false"
             android:exported="true"
             android:label="CPU">
             <intent-filter>
@@ -137,6 +145,7 @@
         </receiver>
 
         <receiver android:name=".widgets.SleepWidgetProvider"
+            android:enabled="false"
             android:exported="true"
             android:label="Device Sleep">
             <intent-filter>
@@ -167,6 +176,7 @@
         </receiver>
 
         <receiver android:name=".widgets.UnlockWidgetProvider"
+            android:enabled="false"
             android:exported="true"
             android:label="Unlock Counter">
             <intent-filter>
@@ -197,6 +207,7 @@
         </receiver>
 
         <receiver android:name=".widgets.UptimeWidgetProvider"
+            android:enabled="false"
             android:exported="true"
             android:label="Uptime">
             <intent-filter>
@@ -217,6 +228,7 @@
         </receiver>
 
         <receiver android:name=".widgets.SpeedTestWidgetProvider"
+            android:enabled="false"
             android:exported="true"
             android:label="Speed Test">
             <intent-filter>
