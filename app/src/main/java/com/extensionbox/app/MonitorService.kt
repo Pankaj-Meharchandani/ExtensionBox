@@ -552,21 +552,17 @@ class MonitorService : Service() {
     private fun getAliveModulesSorted(): List<Module> {
         if (!::modules.isInitialized) return emptyList()
         val alive = modules.filter { it.alive() && Prefs.isModuleVisibleInNotif(this, it.key()) }
-        val saved = Prefs.getString(this, "dash_card_order", "") ?: ""
+        // Keep the notification sequence identical to the dashboard sequence.
+        // The dashboard persists drag-and-drop order under dash_module_order.
+        val saved = Prefs.getString(this, "dash_module_order", "") ?: ""
         if (saved.isEmpty()) {
-            return alive.sortedBy { it.priority() }
+            return alive.sortedByDescending { it.priority() }
         }
 
         val orderedKeys = saved.split(",").filter { it.isNotEmpty() }
-        return alive.sortedWith { m1, m2 ->
-            val idx1 = orderedKeys.indexOf(m1.key())
-            val idx2 = orderedKeys.indexOf(m2.key())
-            when {
-                idx1 != -1 && idx2 != -1 -> idx1.compareTo(idx2)
-                idx1 != -1 -> -1
-                idx2 != -1 -> 1
-                else -> m1.priority().compareTo(m2.priority())
-            }
+        return alive.sortedBy { module ->
+            val index = orderedKeys.indexOf(module.key())
+            if (index >= 0) index else 1000 - module.priority()
         }
     }
 
