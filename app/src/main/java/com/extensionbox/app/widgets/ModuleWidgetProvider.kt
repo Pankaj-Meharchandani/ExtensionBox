@@ -313,9 +313,23 @@ private object WidgetRenderer {
                 }
                 setInt(R.id.widgetRoot, "setBackgroundResource", background)
             }
-            setTextViewText(R.id.widgetTitle, content.title)
+            val narrowTitle = widgetMinWidth(context, widgetId) in 1..219
+            val title = when {
+                narrowTitle && key == WidgetKeys.SCREEN_TIME -> "Screen time"
+                narrowTitle && key == WidgetKeys.NETWORK -> "Network"
+                else -> content.title
+            }
+            setTextViewText(R.id.widgetTitle, title)
             setTextViewText(R.id.widgetBody, content.body)
-            setTextViewTextSize(R.id.widgetTitle, TypedValue.COMPLEX_UNIT_SP, if (compact) 14f else 16f)
+            setTextViewTextSize(
+                R.id.widgetTitle,
+                TypedValue.COMPLEX_UNIT_SP,
+                when {
+                    compact -> 14f
+                    narrowTitle -> 14f
+                    else -> 16f
+                }
+            )
             val status = statusFor(context, key)
             setTextViewText(R.id.widgetStatus, status)
             setTextColor(
@@ -323,6 +337,7 @@ private object WidgetRenderer {
                 Color.parseColor(
                     when (status) {
                         "LIVE" -> "#A6E3A1"
+                        "RECENT" -> "#BAC2DE"
                         "STALE" -> "#F9E2AF"
                         else -> "#BAC2DE"
                     }
@@ -574,7 +589,12 @@ private object WidgetRenderer {
         }
         val center = size / 2f
         canvas.drawText(String.format(Locale.US, "%,d", steps), center, center - 1f * density, valuePaint)
-        canvas.drawText("STEPS", center, center + 18f * density, labelPaint)
+        val goalLabel = if (goal >= 1_000) {
+            "GOAL " + if (goal % 1_000 == 0) "${goal / 1_000}K" else String.format(Locale.US, "%,d", goal)
+        } else {
+            "GOAL ${String.format(Locale.US, "%,d", goal)}"
+        }
+        canvas.drawText(goalLabel, center, center + 18f * density, labelPaint)
         return bitmap
     }
 
@@ -625,10 +645,7 @@ private object WidgetRenderer {
                 value(data, "storage.used")?.let { "Used $it" },
                 value(data, "storage.free")?.let { "Free $it" }
             ).joinToString(" · ")
-            WidgetKeys.NETWORK -> listOfNotNull(
-                value(data, "net.upload")?.let { "Upload ↑ $it" },
-                value(data, "net.latency")?.let { "Latency $it" }
-            ).joinToString(" · ")
+            WidgetKeys.NETWORK -> value(data, "net.latency")?.let { "Latency $it" }.orEmpty()
             WidgetKeys.DATA -> listOfNotNull(
                 value(data, "data.today_wifi")?.let { "Wi‑Fi $it" },
                 value(data, "data.today_mobile")?.let { "Mobile $it" },
@@ -653,7 +670,11 @@ private object WidgetRenderer {
                 value(data, "speedtest.ping")?.let { "Ping $it" }
             ).joinToString(" · ")
             else -> detailsFor(fallback)
-        }.ifBlank { detailsFor(fallback) }
+        }.let { details ->
+            if (details.isNotBlank()) details
+            else if (key == WidgetKeys.NETWORK) "Live traffic"
+            else detailsFor(fallback)
+        }
     }
 
     private fun dashboardIconRes(key: String): Int = when (key) {
@@ -1093,7 +1114,12 @@ private object WidgetRenderer {
             WidgetKeys.moduleKeys.map { WidgetSnapshotStore.updatedAt(context, it) }.maxOrNull() ?: 0L
         } else WidgetSnapshotStore.updatedAt(context, key)
         if (updated == 0L) return "READY"
-        return if (System.currentTimeMillis() - updated < 120_000L) "LIVE" else "STALE"
+        val age = System.currentTimeMillis() - updated
+        return when {
+            age < 120_000L -> "LIVE"
+            age < 45 * 60_000L -> "RECENT"
+            else -> "STALE"
+        }
     }
 
     private fun footerFor(context: Context, key: String): String {
