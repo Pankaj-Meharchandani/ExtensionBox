@@ -84,11 +84,17 @@ class DebloatViewModel : ViewModel() {
         uadJob = fetchUadList()
     }
 
+    /** Re-check this when the Shizuku service becomes available or grants permission. */
+    fun refreshCapabilities() {
+        checkCapabilities()
+    }
+
     private fun checkCapabilities() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _isRooted.value = isDeviceRooted()
             _hasShizuku.value = try {
-                Shizuku.pingBinder() && Shizuku.checkSelfPermission() == 0
+                Shizuku.pingBinder() &&
+                    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
             } catch (_: Exception) {
                 false
             }
@@ -231,25 +237,49 @@ class DebloatViewModel : ViewModel() {
     }
 
     private fun uninstallWithShizuku(packageName: String, recoverable: Boolean): Boolean {
-        // Use Shizuku to run pm uninstall. If recoverable is requested, include -k --user 0
-        val cmd = if (recoverable) arrayOf("pm", "uninstall", "-k", "--user", "0", packageName)
-        else arrayOf("pm", "uninstall", packageName)
+        // This is the same command used by `adb shell`: remove the package for the
+        // owner user instead of attempting to delete its read-only system APK.
+        // It works for both ordinary and preinstalled packages and remains reversible
+        // for a preinstalled package via `cmd package install-existing --user 0`.
+        val cmd = arrayOf("cmd", "package", "uninstall", "--user", "0", packageName)
         return try {
-            Shizuku.newProcess(cmd, null, null).waitFor() == 0
+            val process = Shizuku.newProcess(cmd, null, null)
+            val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+            val error = process.errorStream.bufferedReader().use { it.readText().trim() }
+            val exitCode = process.waitFor()
+            val succeeded = exitCode == 0 && output.contains("Success", ignoreCase = true)
+            if (!succeeded) {
+                android.util.Log.w(
+                    "DebloatVM",
+                    "Shizuku uninstall failed for $packageName (exit=$exitCode): $output $error"
+                )
+            }
+            succeeded
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("DebloatVM", "Shizuku uninstall failed for $packageName", e)
             false
         }
     }
 
     private fun uninstallWithRoot(packageName: String, recoverable: Boolean): Boolean {
-        // Use root to run pm uninstall. If recoverable is requested, include -k --user 0
+        // Match the Shizuku/ADB behavior: system packages are removed for user 0,
+        // not physically deleted from the read-only system partition.
         return try {
-            val cmd = if (recoverable) "pm uninstall -k --user 0 $packageName" else "pm uninstall $packageName"
+            val cmd = "cmd package uninstall --user 0 $packageName"
             val process = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
-            process.waitFor() == 0
+            val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+            val error = process.errorStream.bufferedReader().use { it.readText().trim() }
+            val exitCode = process.waitFor()
+            val succeeded = exitCode == 0 && output.contains("Success", ignoreCase = true)
+            if (!succeeded) {
+                android.util.Log.w(
+                    "DebloatVM",
+                    "Root uninstall failed for $packageName (exit=$exitCode): $output $error"
+                )
+            }
+            succeeded
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("DebloatVM", "Root uninstall failed for $packageName", e)
             false
         }
     }

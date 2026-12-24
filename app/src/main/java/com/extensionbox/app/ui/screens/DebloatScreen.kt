@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.extensionbox.app.ui.viewmodel.DebloatViewModel
 import com.extensionbox.app.ui.viewmodel.UninstallResult
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,7 +56,26 @@ fun DebloatScreen(
 
     
 
+    DisposableEffect(viewModel) {
+        val binderListener = object : Shizuku.OnBinderReceivedListener {
+            override fun onBinderReceived() {
+                viewModel.refreshCapabilities()
+            }
+        }
+        val permissionListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+            viewModel.refreshCapabilities()
+        }
+
+        Shizuku.addBinderReceivedListener(binderListener)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(binderListener)
+            Shizuku.removeRequestPermissionResultListener(permissionListener)
+        }
+    }
+
     LaunchedEffect(Unit) {
+        viewModel.refreshCapabilities()
         viewModel.loadApps(packageManager)
     }
 
