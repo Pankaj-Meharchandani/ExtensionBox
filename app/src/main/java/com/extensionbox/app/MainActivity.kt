@@ -247,6 +247,7 @@ fun MainApp() {
                     "privacy" -> navController.navigate("privacy")
                     "speedtest" -> navController.navigate("speedtest")
                     "sensor_test" -> navController.navigate("sensor_test")
+                    "logcat" -> navController.navigate("logcat")
                     else -> navController.navigate("module/$key")
                 }
             }) }
@@ -272,6 +273,9 @@ fun MainApp() {
             }
             composable("sensor_test") {
                 SensorTestScreen()
+            }
+            composable("logcat") {
+                LogcatScreen()
             }
         }
     }
