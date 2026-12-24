@@ -365,6 +365,7 @@ private object WidgetRenderer {
                 sparklineBitmap(context, WidgetSnapshotStore.samples(context, key), accent)
             } else null
             val screenTimePanel = dashboardVisual && key == WidgetKeys.SCREEN_TIME && !compact
+            val screenTimeShowTopApp = screenTimePanel && widgetMinWidth(context, widgetId) >= 220
             if (screenTimePanel) {
                 val screenTime = WidgetSnapshotStore.load(context, WidgetKeys.SCREEN_TIME)
                 setTextViewText(R.id.widgetScreenTimeTotal, value(screenTime, "screen_time.total_screen_time") ?: "—")
@@ -376,6 +377,10 @@ private object WidgetRenderer {
                 setTextViewText(R.id.widgetScreenTimeTopTime, value(screenTime, "screen_time.top_app_time") ?: "—")
                 if (dashboardChart != null) setImageViewBitmap(R.id.widgetScreenTimeChart, dashboardChart)
             }
+            setViewVisibility(
+                R.id.widgetScreenTimeTopAppPanel,
+                if (screenTimeShowTopApp) View.VISIBLE else View.GONE
+            )
             setViewVisibility(R.id.widgetScreenTimePanel, if (screenTimePanel) View.VISIBLE else View.GONE)
             setViewVisibility(
                 R.id.widgetScreenTimeChart,
@@ -509,11 +514,13 @@ private object WidgetRenderer {
     }
 
     private fun stepsRingLarge(context: Context, widgetId: Int): Boolean {
-        val width = AppWidgetManager.getInstance(context)
+        return widgetMinWidth(context, widgetId) >= 180
+    }
+
+    private fun widgetMinWidth(context: Context, widgetId: Int): Int =
+        AppWidgetManager.getInstance(context)
             .getAppWidgetOptions(widgetId)
             .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-        return width >= 180
-    }
 
     private fun stepsRingBitmap(context: Context, sizeDp: Int): Bitmap? {
         val data = WidgetSnapshotStore.load(context, WidgetKeys.STEPS)
