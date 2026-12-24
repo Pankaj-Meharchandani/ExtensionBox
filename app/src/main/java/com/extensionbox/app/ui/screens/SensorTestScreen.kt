@@ -555,9 +555,19 @@ private fun CompassReadout(values: FloatArray) {
     val azimuth = (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
     val pitch = Math.toDegrees(orientation[1].toDouble())
     val roll = Math.toDegrees(orientation[2].toDouble())
+    val cardinal = when {
+        azimuth < 22.5 || azimuth >= 337.5 -> "N"
+        azimuth < 67.5 -> "NE"
+        azimuth < 112.5 -> "E"
+        azimuth < 157.5 -> "SE"
+        azimuth < 202.5 -> "S"
+        azimuth < 247.5 -> "SW"
+        azimuth < 292.5 -> "W"
+        else -> "NW"
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = String.format(Locale.US, "%.0f°", azimuth),
+            text = String.format(Locale.US, "%.0f° %s", azimuth, cardinal),
             style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.primary
