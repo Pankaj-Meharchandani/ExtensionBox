@@ -279,7 +279,7 @@ private object WidgetRenderer {
         provider: Class<out ModuleWidgetProvider>
     ): RemoteViews {
         val visual = WidgetModeStore.isVisual(context, widgetId)
-        val compact = isCompact(context, widgetId)
+        val compact = isCompact(context, widgetId, key)
         val content = if (key == WidgetKeys.ALL_IN_ONE) {
             renderAllInOne(context)
         } else {
@@ -439,10 +439,16 @@ private object WidgetRenderer {
         }
     }
 
-    private fun isCompact(context: Context, widgetId: Int): Boolean {
+    private fun isCompact(context: Context, widgetId: Int, key: String): Boolean {
         val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
         val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        // A square-ish Steps widget still has room for its goal ring even when its
+        // width falls below the generic text-widget compact threshold.
+        if (key == WidgetKeys.STEPS && width >= 100 && height >= 100) {
+            val aspect = height.toFloat() / width.toFloat()
+            if (aspect in 0.70f..1.60f) return false
+        }
         return (width in 1..179) || (height in 1..99)
     }
 
@@ -492,8 +498,8 @@ private object WidgetRenderer {
         val steps = data["steps.today"]?.replace(",", "")?.toLongOrNull() ?: return null
         val goal = Prefs.getInt(context, "stp_goal", 10_000).coerceAtLeast(1)
         val density = context.resources.displayMetrics.density
-        val size = (144 * density).toInt().coerceAtLeast(112)
-        val stroke = 11f * density
+        val size = (96 * density).toInt().coerceAtLeast(88)
+        val stroke = 8f * density
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val rect = RectF(stroke / 2f, stroke / 2f, size - stroke / 2f, size - stroke / 2f)
@@ -517,13 +523,13 @@ private object WidgetRenderer {
             color = Color.WHITE
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-            textSize = 28f * density
+            textSize = 20f * density
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(166, 173, 200)
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            textSize = 11f * density
+            textSize = 9f * density
         }
         val center = size / 2f
         canvas.drawText(String.format(Locale.US, "%,d", steps), center, center - 1f * density, valuePaint)
