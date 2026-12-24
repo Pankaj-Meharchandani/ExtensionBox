@@ -52,7 +52,10 @@ abstract class ModuleWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        appWidgetIds.forEach { WidgetModeStore.remove(context, it) }
+        appWidgetIds.forEach {
+            WidgetModeStore.remove(context, it)
+            WidgetConfigStore.remove(context, it)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -296,6 +299,14 @@ private object WidgetRenderer {
                 dp(context, if (compact) 10 else 14),
                 dp(context, if (compact) 10 else 14)
             )
+            if (key == WidgetKeys.ALL_IN_ONE) {
+                val background = when (WidgetConfigStore.style(context, widgetId)) {
+                    "solid" -> R.drawable.widget_background_solid
+                    "clear" -> R.drawable.widget_background_clear
+                    else -> R.drawable.widget_background
+                }
+                setInt(R.id.widgetRoot, "setBackgroundResource", background)
+            }
             setTextViewText(R.id.widgetTitle, content.title)
             setTextViewText(R.id.widgetBody, content.body)
             setTextViewTextSize(R.id.widgetTitle, TypedValue.COMPLEX_UNIT_SP, if (compact) 14f else 16f)
@@ -658,6 +669,7 @@ private object WidgetRenderer {
         val cpuText = value(cpu, "cpu.usage") ?: "No CPU data"
         val dataText = value(data, "data.today_total") ?: "No data usage"
         val expanded = !compact && isExpanded(context, widgetId)
+        val selected = WidgetConfigStore.metrics(context, widgetId)
 
         views.setImageViewResource(R.id.widgetAllBatteryIcon, R.drawable.ic_widget_battery)
         views.setInt(R.id.widgetAllBatteryIcon, "setColorFilter", Color.parseColor("#00E676"))
@@ -681,10 +693,30 @@ private object WidgetRenderer {
 
         views.setViewVisibility(R.id.widgetAllBatteryIcon, View.VISIBLE)
         views.setViewVisibility(R.id.widgetAllBatterySecondary, View.VISIBLE)
-        views.setViewVisibility(R.id.widgetAllMetricsRowOne, View.VISIBLE)
-        views.setViewVisibility(R.id.widgetAllMetricsRowTwo, if (compact) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.widgetAllMetricsRowThree, if (compact) View.GONE else View.VISIBLE)
-        views.setViewVisibility(R.id.widgetAllMetricsRowFour, if (expanded) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllBatteryCard, if (WidgetConfigStore.BATTERY in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllConnectionCard, if (WidgetConfigStore.CONNECTION in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllRamCard, if (WidgetConfigStore.RAM in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllStorageCard, if (WidgetConfigStore.STORAGE in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllNetworkCard, if (WidgetConfigStore.NETWORK in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllStepsCard, if (WidgetConfigStore.STEPS in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllCpuCard, if (WidgetConfigStore.CPU in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widgetAllDataCard, if (WidgetConfigStore.DATA in selected) View.VISIBLE else View.GONE)
+        views.setViewVisibility(
+            R.id.widgetAllMetricsRowOne,
+            if (selected.any { it == WidgetConfigStore.BATTERY || it == WidgetConfigStore.CONNECTION }) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widgetAllMetricsRowTwo,
+            if (!compact && selected.any { it == WidgetConfigStore.RAM || it == WidgetConfigStore.STORAGE }) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widgetAllMetricsRowThree,
+            if (!compact && selected.any { it == WidgetConfigStore.NETWORK || it == WidgetConfigStore.STEPS }) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widgetAllMetricsRowFour,
+            if (expanded && selected.any { it == WidgetConfigStore.CPU || it == WidgetConfigStore.DATA }) View.VISIBLE else View.GONE
+        )
     }
 
     private fun isExpanded(context: Context, widgetId: Int): Boolean {

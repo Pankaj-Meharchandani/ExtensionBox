@@ -68,6 +68,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".widgets.WidgetConfigurationActivity"
+            android:exported="true"
+            android:theme="@style/AppTheme" />
+
         <service
             android:name=".MonitorService"
             android:exported="false"
