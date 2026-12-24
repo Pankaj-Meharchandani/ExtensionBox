@@ -20,16 +20,11 @@
         android:maxLines="1"
         android:ellipsize="end" />
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="#33CDD6F4"
-        android:layout_marginBottom="8dp" />
-
     <TextView
         android:id="@+id/widgetBody"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
         android:text="Loading…"
         android:textSize="14sp"
         android:textColor="#A6ADC8"
