@@ -283,9 +283,11 @@ class MonitorService : Service() {
             withContext(Dispatchers.Main) {
                 updateNotification()
             }
-            // Throttled widget update (e.g. at least 30s)
+            // Keep launcher widgets responsive to live metrics such as network speed.
+            // A short throttle avoids hammering the launcher while still making the
+            // visual cards feel live instead of frozen for half a minute.
             val lastWidgetUpdate = Prefs.getLong(this@MonitorService, "last_widget_update_time", 0L)
-            if (now - lastWidgetUpdate >= 30000L) {
+            if (now - lastWidgetUpdate >= 5000L) {
                 Prefs.setLong(this@MonitorService, "last_widget_update_time", now)
                 try {
                     ModuleWidgetProvider.updateAllWidgets(this@MonitorService)

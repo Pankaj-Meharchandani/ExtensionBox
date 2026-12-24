@@ -1,12 +1,17 @@
 package com.extensionbox.app.widgets
 
+import android.Manifest
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
@@ -387,10 +392,14 @@ private object WidgetRenderer {
         views.setTextViewText(R.id.widgetAllBatteryPrimary, level)
         views.setTextViewText(R.id.widgetAllBatterySecondary, batterySecondary)
         views.setTextColor(R.id.widgetAllBatteryPrimary, Color.parseColor("#00E676"))
-        views.setTextViewText(R.id.widgetAllConnection, "CONNECTION · $connectionText")
-        views.setTextViewText(R.id.widgetAllRam, "MEMORY · $ramText")
-        views.setTextViewText(R.id.widgetAllStorage, "STORAGE · $storageText")
-        views.setTextViewText(R.id.widgetAllNetwork, "NETWORK · $networkText")
+        setMetricIcon(views, R.id.widgetAllConnectionIcon, R.drawable.ic_widget_connection, moduleAccent(WidgetKeys.CONNECTION))
+        setMetricIcon(views, R.id.widgetAllRamIcon, R.drawable.ic_widget_memory, moduleAccent(WidgetKeys.RAM))
+        setMetricIcon(views, R.id.widgetAllStorageIcon, R.drawable.ic_widget_storage, moduleAccent(WidgetKeys.STORAGE))
+        setMetricIcon(views, R.id.widgetAllNetworkIcon, R.drawable.ic_widget_network, moduleAccent(WidgetKeys.NETWORK))
+        views.setTextViewText(R.id.widgetAllConnection, connectionText)
+        views.setTextViewText(R.id.widgetAllRam, ramText)
+        views.setTextViewText(R.id.widgetAllStorage, storageText)
+        views.setTextViewText(R.id.widgetAllNetwork, networkText)
 
         views.setViewVisibility(R.id.widgetAllBatteryIcon, if (compact) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.widgetAllBatterySecondary, if (compact) View.GONE else View.VISIBLE)
@@ -401,6 +410,11 @@ private object WidgetRenderer {
         views.setViewVisibility(R.id.widgetAllMetricsRowOne, if (compact) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.widgetAllMetricsRowTwo, if (compact) View.GONE else View.VISIBLE)
         batteryPercent?.let { views.setProgressBar(R.id.widgetAllBatteryProgress, 100, it, false) }
+    }
+
+    private fun setMetricIcon(views: RemoteViews, viewId: Int, drawableId: Int, color: Int) {
+        views.setImageViewResource(viewId, drawableId)
+        views.setInt(viewId, "setColorFilter", color)
     }
 
     private fun compactPair(used: String?, total: String?, percentage: String?): String {
@@ -511,7 +525,7 @@ private object WidgetRenderer {
             )
             WidgetKeys.STEPS -> VisualContent(
                 value(data, "steps.today") ?: "—",
-                value(data, "steps.yesterday")?.let { "Yesterday · $it" } ?: "Steps today",
+                stepSecondary(context, data),
                 null
             )
             WidgetKeys.SPEEDTEST -> VisualContent(
@@ -654,6 +668,20 @@ private object WidgetRenderer {
     private fun compactNetwork(data: LinkedHashMap<String, String>): String = listOfNotNull(
         value(data, "net.download")?.let { "↓ $it" }, value(data, "net.upload")?.let { "↑ $it" }
     ).joinToString(" · ").let { if (it.isBlank()) "" else "Network  $it" }
+
+    private fun stepSecondary(context: Context, data: LinkedHashMap<String, String>): String {
+        val today = value(data, "steps.today")
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val hasSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+        val hasPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        return when {
+            !hasSensor -> "Step sensor unavailable"
+            !hasPermission -> "Grant activity recognition"
+            today == "0" -> "No steps recorded yet"
+            else -> value(data, "steps.yesterday")?.let { "Yesterday · $it" } ?: "Steps today"
+        }
+    }
 
     private fun value(data: Map<String, String>, key: String): String? = data[key]?.let(::cleanValue)?.takeIf { it.isNotBlank() }
 

@@ -211,14 +211,25 @@
                 android:layout_marginEnd="4dp"
                 android:padding="8dp"
                 android:gravity="center_vertical"
-                android:orientation="vertical"
+                android:orientation="horizontal"
                 android:background="@drawable/widget_metric_background">
+
+                <ImageView
+                    android:id="@+id/widgetAllConnectionIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_widget_connection"
+                    android:contentDescription="@null" />
 
                 <TextView
                     android:id="@+id/widgetAllConnection"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="CONNECTION · —"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="—"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:textColor="#9FA8DA"
@@ -233,14 +244,25 @@
                 android:layout_marginStart="4dp"
                 android:padding="8dp"
                 android:gravity="center_vertical"
-                android:orientation="vertical"
+                android:orientation="horizontal"
                 android:background="@drawable/widget_metric_background">
+
+                <ImageView
+                    android:id="@+id/widgetAllRamIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_widget_memory"
+                    android:contentDescription="@null" />
 
                 <TextView
                     android:id="@+id/widgetAllRam"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="MEMORY · —"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="—"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:textColor="#AB47BC"
@@ -264,14 +286,25 @@
                 android:layout_marginEnd="4dp"
                 android:padding="8dp"
                 android:gravity="center_vertical"
-                android:orientation="vertical"
+                android:orientation="horizontal"
                 android:background="@drawable/widget_metric_background">
+
+                <ImageView
+                    android:id="@+id/widgetAllStorageIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_widget_storage"
+                    android:contentDescription="@null" />
 
                 <TextView
                     android:id="@+id/widgetAllStorage"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="STORAGE · —"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="—"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:textColor="#FFD600"
@@ -286,14 +319,25 @@
                 android:layout_marginStart="4dp"
                 android:padding="8dp"
                 android:gravity="center_vertical"
-                android:orientation="vertical"
+                android:orientation="horizontal"
                 android:background="@drawable/widget_metric_background">
+
+                <ImageView
+                    android:id="@+id/widgetAllNetworkIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_widget_network"
+                    android:contentDescription="@null" />
 
                 <TextView
                     android:id="@+id/widgetAllNetwork"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="NETWORK · —"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="—"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:textColor="#00B8D4"
