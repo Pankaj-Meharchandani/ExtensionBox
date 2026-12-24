@@ -323,7 +323,11 @@ private object WidgetRenderer {
             setTextViewText(R.id.widgetDashboardPrimary, visualContent.primary)
             setTextColor(R.id.widgetDashboardPrimary, accent)
             setTextViewText(R.id.widgetDashboardSecondary, visualContent.secondary)
-            val visualDetails = if (key == WidgetKeys.STEPS) "" else detailsFor(content.body)
+            val visualDetails = when (key) {
+                WidgetKeys.STEPS -> ""
+                WidgetKeys.SCREEN_TIME -> screenTimeDetails(context)
+                else -> detailsFor(content.body)
+            }
             setTextViewText(R.id.widgetDashboardDetails, if (compact) "" else visualDetails)
             setInt(R.id.widgetDashboardRule, "setBackgroundColor", Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             setViewVisibility(
@@ -493,6 +497,18 @@ private object WidgetRenderer {
         .drop(1)
         .take(3)
         .joinToString("\n")
+
+    /** Screen Time gets a deliberate summary instead of a generic key/value dump. */
+    private fun screenTimeDetails(context: Context): String {
+        val data = WidgetSnapshotStore.load(context, WidgetKeys.SCREEN_TIME)
+        val topApp = value(data, "screen_time.top_app")
+        val topTime = value(data, "screen_time.top_app_time")
+        val avgUnlock = value(data, "screen_time.avg_time_per_unlock")
+        return listOfNotNull(
+            topApp?.let { app -> "Top app · $app${topTime?.let { " · $it" } ?: ""}" },
+            avgUnlock?.let { "Avg / unlock · $it" }
+        ).joinToString("\n")
+    }
 
     private fun dashboardIconRes(key: String): Int = when (key) {
         WidgetKeys.BATTERY -> R.drawable.ic_widget_battery
@@ -664,7 +680,12 @@ private object WidgetRenderer {
             )
             WidgetKeys.SCREEN_TIME -> VisualContent(
                 value(data, "screen_time.total_screen_time") ?: "—",
-                listOfNotNull(value(data, "screen_time.total_unlocks")?.let { "$it unlocks" }, value(data, "screen_time.top_app"))
+                listOfNotNull(
+                    value(data, "screen_time.total_unlocks")?.let { "$it unlocks" },
+                    value(data, "screen_time.top_app")?.let { app ->
+                        "Top · $app${value(data, "screen_time.top_app_time")?.let { " · $it" } ?: ""}"
+                    }
+                )
                     .joinToString(" · ").ifBlank { "Screen time today" },
                 null
             )
