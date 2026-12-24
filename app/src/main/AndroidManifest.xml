@@ -86,7 +86,7 @@
         </receiver>
 
         <!-- ═══ Module Widgets ═══ -->
-        <receiver android:name=".widgets.ModuleWidgetProvider$BatteryWidgetProvider"
+        <receiver android:name=".widgets.BatteryWidgetProvider"
             android:exported="true"
             android:label="Battery &amp; Power">
             <intent-filter>
@@ -96,7 +96,7 @@
                 android:resource="@xml/widget_battery_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$ThermalWidgetProvider"
+        <receiver android:name=".widgets.ThermalWidgetProvider"
             android:exported="true"
             android:label="Thermals">
             <intent-filter>
@@ -106,7 +106,7 @@
                 android:resource="@xml/widget_thermal_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$CpuWidgetProvider"
+        <receiver android:name=".widgets.CpuWidgetProvider"
             android:exported="true"
             android:label="CPU">
             <intent-filter>
@@ -116,7 +116,7 @@
                 android:resource="@xml/widget_cpuram_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$RamWidgetProvider"
+        <receiver android:name=".widgets.RamWidgetProvider"
             android:exported="true"
             android:label="RAM">
             <intent-filter>
@@ -126,7 +126,7 @@
                 android:resource="@xml/widget_cpuram_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$ScreenWidgetProvider"
+        <receiver android:name=".widgets.ScreenWidgetProvider"
             android:exported="true"
             android:label="Screen Time">
             <intent-filter>
@@ -136,7 +136,7 @@
                 android:resource="@xml/widget_screen_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$SleepWidgetProvider"
+        <receiver android:name=".widgets.SleepWidgetProvider"
             android:exported="true"
             android:label="Device Sleep">
             <intent-filter>
@@ -146,7 +146,7 @@
                 android:resource="@xml/widget_sleep_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$NetworkWidgetProvider"
+        <receiver android:name=".widgets.NetworkWidgetProvider"
             android:exported="true"
             android:label="Network Speed">
             <intent-filter>
@@ -156,7 +156,7 @@
                 android:resource="@xml/widget_network_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$DataWidgetProvider"
+        <receiver android:name=".widgets.DataWidgetProvider"
             android:exported="true"
             android:label="Data Usage">
             <intent-filter>
@@ -166,7 +166,7 @@
                 android:resource="@xml/widget_data_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$UnlockWidgetProvider"
+        <receiver android:name=".widgets.UnlockWidgetProvider"
             android:exported="true"
             android:label="Unlock Counter">
             <intent-filter>
@@ -176,7 +176,7 @@
                 android:resource="@xml/widget_unlock_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$StorageWidgetProvider"
+        <receiver android:name=".widgets.StorageWidgetProvider"
             android:exported="true"
             android:label="Storage">
             <intent-filter>
@@ -186,7 +186,7 @@
                 android:resource="@xml/widget_storage_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$ConnectionWidgetProvider"
+        <receiver android:name=".widgets.ConnectionWidgetProvider"
             android:exported="true"
             android:label="Connection Info">
             <intent-filter>
@@ -196,7 +196,7 @@
                 android:resource="@xml/widget_connection_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$UptimeWidgetProvider"
+        <receiver android:name=".widgets.UptimeWidgetProvider"
             android:exported="true"
             android:label="Uptime">
             <intent-filter>
@@ -206,7 +206,7 @@
                 android:resource="@xml/widget_uptime_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$StepWidgetProvider"
+        <receiver android:name=".widgets.StepWidgetProvider"
             android:exported="true"
             android:label="Step Counter">
             <intent-filter>
@@ -216,7 +216,7 @@
                 android:resource="@xml/widget_step_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$SpeedTestWidgetProvider"
+        <receiver android:name=".widgets.SpeedTestWidgetProvider"
             android:exported="true"
             android:label="Speed Test">
             <intent-filter>
@@ -226,7 +226,7 @@
                 android:resource="@xml/widget_speedtest_info" />
         </receiver>
 
-        <receiver android:name=".widgets.ModuleWidgetProvider$AllInOneWidgetProvider"
+        <receiver android:name=".widgets.AllInOneWidgetProvider"
             android:exported="true"
             android:label="All-in-One Status">
             <intent-filter>

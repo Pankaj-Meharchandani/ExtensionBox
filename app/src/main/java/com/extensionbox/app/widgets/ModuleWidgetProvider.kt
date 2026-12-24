@@ -6,235 +6,213 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
 import android.widget.RemoteViews
 import com.extensionbox.app.MainActivity
 import com.extensionbox.app.MonitorService
-import com.extensionbox.app.Prefs
 import com.extensionbox.app.R
-import com.extensionbox.app.db.AppDatabase
-import com.extensionbox.app.ui.ModuleRegistry
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import java.util.LinkedHashMap
 
-/**
- * Shared launcher widget provider. Each nested provider is a separate launcher entry,
- * while the renderer and data loading stay in one place so every widget behaves the same.
- */
-open class ModuleWidgetProvider : AppWidgetProvider() {
-
-    protected open val widgetKey: String = KEY_BATTERY
-
-    class BatteryWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_BATTERY }
-    class ThermalWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_THERMAL }
-    class CpuWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_CPU }
-    class RamWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_RAM }
-    class ScreenWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_SCREEN_TIME }
-    class SleepWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_SLEEP }
-    class NetworkWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_NETWORK }
-    class DataWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_DATA }
-    class UnlockWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_UNLOCK }
-    class StorageWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_STORAGE }
-    class ConnectionWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_CONNECTION }
-    class UptimeWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_UPTIME }
-    class StepWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_STEPS }
-    class SpeedTestWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_SPEEDTEST }
-    class AllInOneWidgetProvider : ModuleWidgetProvider() { override val widgetKey = KEY_ALL_IN_ONE }
+/** Base provider for all ExtensionBox launcher widgets. */
+abstract class ModuleWidgetProvider : AppWidgetProvider() {
+    protected abstract val widgetKey: String
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
-        // Push a valid RemoteViews immediately. Some launchers keep their white loading
-        // placeholder until the first update arrives, so never make them wait on I/O.
-        WidgetRenderer.showLoading(context, manager, widgetIds, widgetKey)
-        val pending = goAsync()
-        WidgetRenderer.update(context, manager, widgetIds, widgetKey) { pending.finish() }
+        widgetIds.forEach { widgetId ->
+            manager.updateAppWidget(widgetId, WidgetRenderer.render(context, widgetKey, widgetId))
+        }
     }
 
     companion object {
-        private const val KEY_BATTERY = "battery"
-        private const val KEY_THERMAL = "thermal"
-        private const val KEY_CPU = "cpu"
-        private const val KEY_RAM = "ram"
-        private const val KEY_SCREEN_TIME = "screen_time"
-        private const val KEY_SLEEP = "sleep"
-        private const val KEY_NETWORK = "network"
-        private const val KEY_DATA = "data"
-        private const val KEY_UNLOCK = "unlock"
-        private const val KEY_STORAGE = "storage"
-        private const val KEY_CONNECTION = "connection"
-        private const val KEY_UPTIME = "uptime"
-        private const val KEY_STEPS = "steps"
-        private const val KEY_SPEEDTEST = "speedtest"
-        private const val KEY_ALL_IN_ONE = "all_in_one"
-
-        private data class ProviderSpec(
-            val type: Class<out ModuleWidgetProvider>,
-            val key: String
-        )
-
         private val providers = listOf(
-            ProviderSpec(BatteryWidgetProvider::class.java, KEY_BATTERY),
-            ProviderSpec(ThermalWidgetProvider::class.java, KEY_THERMAL),
-            ProviderSpec(CpuWidgetProvider::class.java, KEY_CPU),
-            ProviderSpec(RamWidgetProvider::class.java, KEY_RAM),
-            ProviderSpec(ScreenWidgetProvider::class.java, KEY_SCREEN_TIME),
-            ProviderSpec(SleepWidgetProvider::class.java, KEY_SLEEP),
-            ProviderSpec(NetworkWidgetProvider::class.java, KEY_NETWORK),
-            ProviderSpec(DataWidgetProvider::class.java, KEY_DATA),
-            ProviderSpec(UnlockWidgetProvider::class.java, KEY_UNLOCK),
-            ProviderSpec(StorageWidgetProvider::class.java, KEY_STORAGE),
-            ProviderSpec(ConnectionWidgetProvider::class.java, KEY_CONNECTION),
-            ProviderSpec(UptimeWidgetProvider::class.java, KEY_UPTIME),
-            ProviderSpec(StepWidgetProvider::class.java, KEY_STEPS),
-            ProviderSpec(SpeedTestWidgetProvider::class.java, KEY_SPEEDTEST),
-            ProviderSpec(AllInOneWidgetProvider::class.java, KEY_ALL_IN_ONE)
+            ProviderSpec(BatteryWidgetProvider::class.java, WidgetKeys.BATTERY),
+            ProviderSpec(ThermalWidgetProvider::class.java, WidgetKeys.THERMAL),
+            ProviderSpec(CpuWidgetProvider::class.java, WidgetKeys.CPU),
+            ProviderSpec(RamWidgetProvider::class.java, WidgetKeys.RAM),
+            ProviderSpec(ScreenWidgetProvider::class.java, WidgetKeys.SCREEN_TIME),
+            ProviderSpec(SleepWidgetProvider::class.java, WidgetKeys.SLEEP),
+            ProviderSpec(NetworkWidgetProvider::class.java, WidgetKeys.NETWORK),
+            ProviderSpec(DataWidgetProvider::class.java, WidgetKeys.DATA),
+            ProviderSpec(UnlockWidgetProvider::class.java, WidgetKeys.UNLOCK),
+            ProviderSpec(StorageWidgetProvider::class.java, WidgetKeys.STORAGE),
+            ProviderSpec(ConnectionWidgetProvider::class.java, WidgetKeys.CONNECTION),
+            ProviderSpec(UptimeWidgetProvider::class.java, WidgetKeys.UPTIME),
+            ProviderSpec(StepWidgetProvider::class.java, WidgetKeys.STEPS),
+            ProviderSpec(SpeedTestWidgetProvider::class.java, WidgetKeys.SPEEDTEST),
+            ProviderSpec(AllInOneWidgetProvider::class.java, WidgetKeys.ALL_IN_ONE)
         )
 
-        /** Refreshes every placed widget. Safe to call from the monitoring service. */
+        /** Called by MonitorService after a monitoring tick. */
         @JvmStatic
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
+            WidgetKeys.moduleKeys.forEach { key ->
+                MonitorService.getModuleData(key)?.let { data ->
+                    WidgetSnapshotStore.save(appContext, key, data)
+                }
+            }
+
             val manager = AppWidgetManager.getInstance(appContext)
             providers.forEach { provider ->
-                val ids = manager.getAppWidgetIds(ComponentName(appContext, provider.type))
-                if (ids.isNotEmpty()) {
-                    WidgetRenderer.update(appContext, manager, ids, provider.key)
+                manager.getAppWidgetIds(ComponentName(appContext, provider.type)).forEach { widgetId ->
+                    manager.updateAppWidget(widgetId, WidgetRenderer.render(appContext, provider.key, widgetId))
                 }
             }
         }
     }
 }
 
+class BatteryWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.BATTERY }
+class ThermalWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.THERMAL }
+class CpuWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.CPU }
+class RamWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.RAM }
+class ScreenWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.SCREEN_TIME }
+class SleepWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.SLEEP }
+class NetworkWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.NETWORK }
+class DataWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.DATA }
+class UnlockWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.UNLOCK }
+class StorageWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.STORAGE }
+class ConnectionWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.CONNECTION }
+class UptimeWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.UPTIME }
+class StepWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.STEPS }
+class SpeedTestWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.SPEEDTEST }
+class AllInOneWidgetProvider : ModuleWidgetProvider() { override val widgetKey = WidgetKeys.ALL_IN_ONE }
+
+private data class ProviderSpec(
+    val type: Class<out ModuleWidgetProvider>,
+    val key: String
+)
+
+private object WidgetKeys {
+    const val BATTERY = "battery"
+    const val THERMAL = "thermal"
+    const val CPU = "cpu"
+    const val RAM = "ram"
+    const val SCREEN_TIME = "screen_time"
+    const val SLEEP = "sleep"
+    const val NETWORK = "network"
+    const val DATA = "data"
+    const val UNLOCK = "unlock"
+    const val STORAGE = "storage"
+    const val CONNECTION = "connection"
+    const val UPTIME = "uptime"
+    const val STEPS = "steps"
+    const val SPEEDTEST = "speedtest"
+    const val ALL_IN_ONE = "all_in_one"
+
+    val moduleKeys = listOf(
+        BATTERY, THERMAL, CPU, RAM, SCREEN_TIME, SLEEP, NETWORK, DATA,
+        UNLOCK, STORAGE, CONNECTION, UPTIME, STEPS, SPEEDTEST
+    )
+
+    val names = mapOf(
+        BATTERY to "Battery & Power",
+        THERMAL to "Thermals",
+        CPU to "CPU",
+        RAM to "RAM",
+        SCREEN_TIME to "Screen Time",
+        SLEEP to "Device Sleep",
+        NETWORK to "Network Speed",
+        DATA to "Data Usage",
+        UNLOCK to "Unlock Counter",
+        STORAGE to "Storage",
+        CONNECTION to "Connection Info",
+        UPTIME to "Uptime",
+        STEPS to "Step Counter",
+        SPEEDTEST to "Speed Test",
+        ALL_IN_ONE to "All-in-One Status"
+    )
+}
+
+private object WidgetSnapshotStore {
+    private const val PREFS = "extension_box_widget_snapshots"
+    private const val PREFIX = "module_"
+
+    fun save(context: Context, key: String, data: Map<String, String>) {
+        val json = JSONObject()
+        data.forEach { (name, value) -> json.put(name, value) }
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREFIX + key, json.toString())
+            .apply()
+    }
+
+    fun load(context: Context, key: String): LinkedHashMap<String, String> {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(PREFIX + key, null)
+            ?: return LinkedHashMap()
+        return runCatching {
+            val json = JSONObject(raw)
+            val result = LinkedHashMap<String, String>()
+            json.keys().forEach { name -> result[name] = json.optString(name) }
+            result
+        }.getOrElse { LinkedHashMap() }
+    }
+}
+
 private object WidgetRenderer {
     private const val MAX_ROWS = 6
     private const val MAX_ROWS_PER_MODULE = 2
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "ExtensionBox-widget-renderer").apply { isDaemon = true }
-    }
-    private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun showLoading(
-        context: Context,
-        manager: AppWidgetManager,
-        widgetIds: IntArray,
-        key: String
-    ) {
-        val appContext = context.applicationContext
-        val views = RemoteViews(appContext.packageName, R.layout.widget_module).apply {
-            setTextViewText(R.id.widgetTitle, titleFor(key))
-            setTextViewText(R.id.widgetBody, "Loading…")
-            setOnClickPendingIntent(R.id.widgetRoot, openAppIntent(appContext, key, widgetIds.firstOrNull() ?: 0))
-        }
-        manager.updateAppWidget(widgetIds, views)
-    }
-
-    fun update(
-        context: Context,
-        manager: AppWidgetManager,
-        widgetIds: IntArray,
-        key: String,
-        finished: (() -> Unit)? = null
-    ) {
-        val appContext = context.applicationContext
-        executor.execute {
-            val content = try {
-                loadContent(appContext, key)
-            } catch (_: Exception) {
-                WidgetContent(titleFor(key), "Unable to read widget data")
-            }
-
-            mainHandler.post {
-                try {
-                    widgetIds.forEach { id -> apply(appContext, manager, id, key, content) }
-                } finally {
-                    finished?.invoke()
+    fun render(context: Context, key: String, widgetId: Int): RemoteViews {
+        val content = if (key == WidgetKeys.ALL_IN_ONE) {
+            renderAllInOne(context)
+        } else {
+            val data = WidgetSnapshotStore.load(context, key)
+            val body = if (data.isEmpty()) {
+                "No data yet\nOpen ExtensionBox to start monitoring"
+            } else {
+                data.entries.take(MAX_ROWS).joinToString("\n") { (name, value) ->
+                    "${prettyLabel(name)}: ${cleanValue(value)}"
                 }
             }
+            WidgetContent(WidgetKeys.names[key] ?: key, body)
         }
-    }
 
-    private fun apply(
-        context: Context,
-        manager: AppWidgetManager,
-        widgetId: Int,
-        key: String,
-        content: WidgetContent
-    ) {
-        val views = RemoteViews(context.packageName, R.layout.widget_module).apply {
+        return RemoteViews(context.packageName, R.layout.widget_module).apply {
             setTextViewText(R.id.widgetTitle, content.title)
             setTextViewText(R.id.widgetBody, content.body)
-
-            setOnClickPendingIntent(R.id.widgetRoot, openAppIntent(context, key, widgetId))
+            setOnClickPendingIntent(R.id.widgetRoot, openApp(context, key, widgetId))
         }
-        manager.updateAppWidget(widgetId, views)
     }
 
-    private fun openAppIntent(context: Context, key: String, requestCode: Int): PendingIntent {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+    private fun renderAllInOne(context: Context): WidgetContent {
+        val body = StringBuilder()
+        WidgetKeys.moduleKeys.forEach { key ->
+            val data = WidgetSnapshotStore.load(context, key)
+            if (data.isEmpty()) return@forEach
+            if (body.isNotEmpty()) body.append('\n')
+            body.append(WidgetKeys.names[key]).append('\n')
+            data.entries.take(MAX_ROWS_PER_MODULE).forEach { (name, value) ->
+                body.append("  ")
+                    .append(prettyLabel(name))
+                    .append(": ")
+                    .append(cleanValue(value))
+                    .append('\n')
+            }
+        }
+        return WidgetContent(
+            WidgetKeys.names.getValue(WidgetKeys.ALL_IN_ONE),
+            body.toString().trimEnd().ifEmpty {
+                "No module data yet\nOpen ExtensionBox to start monitoring"
+            }
+        )
+    }
+
+    private fun openApp(context: Context, key: String, widgetId: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("widget_key", key)
         }
         return PendingIntent.getActivity(
             context,
-            requestCode,
-            openIntent,
+            widgetId,
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
-
-    private fun loadContent(context: Context, key: String): WidgetContent = runBlocking(Dispatchers.IO) {
-        val database = runCatching { AppDatabase.getDatabase(context) }.getOrNull()
-        val title = titleFor(key)
-
-        if (key == "all_in_one") {
-            val sections = StringBuilder()
-            for (i in 0 until ModuleRegistry.count()) {
-                val moduleKey = ModuleRegistry.keyAt(i)
-                if (!Prefs.isModuleEnabled(context, moduleKey, ModuleRegistry.defAt(i))) continue
-                val data = latestData(context, database, moduleKey)
-                if (data.isEmpty()) continue
-
-                if (sections.isNotEmpty()) sections.append("\n")
-                sections.append(ModuleRegistry.nameFor(moduleKey)).append('\n')
-                data.entries.take(MAX_ROWS_PER_MODULE).forEach { (rawKey, value) ->
-                    sections.append("  ")
-                        .append(prettyLabel(rawKey))
-                        .append(": ")
-                        .append(cleanValue(value))
-                        .append('\n')
-                }
-            }
-            return@runBlocking WidgetContent(
-                title,
-                sections.toString().trimEnd().ifEmpty { "No module data yet\nOpen ExtensionBox to start monitoring" }
-            )
-        }
-
-        val data = latestData(context, database, key)
-        val body = if (data.isEmpty()) {
-            "No data yet\nOpen ExtensionBox to start monitoring"
-        } else {
-            data.entries.take(MAX_ROWS).joinToString("\n") { (rawKey, value) ->
-                "${prettyLabel(rawKey)}: ${cleanValue(value)}"
-            }
-        }
-        WidgetContent(title, body)
-    }
-
-    private suspend fun latestData(
-        context: Context,
-        database: AppDatabase?,
-        key: String
-    ): Map<String, String> {
-        // The service cache is freshest while monitoring is active.
-        MonitorService.getModuleData(key)?.let { return LinkedHashMap(it) }
-        return database?.moduleDataDao()?.getLatest(key)?.data ?: emptyMap()
-    }
-
-    private fun titleFor(key: String): String =
-        if (key == "all_in_one") "All-in-One Status" else ModuleRegistry.nameFor(key)
 
     private fun prettyLabel(raw: String): String = raw
         .substringAfterLast('.')
