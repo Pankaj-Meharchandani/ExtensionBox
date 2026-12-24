@@ -16,6 +16,7 @@ import com.extensionbox.app.MonitorService
 import com.extensionbox.app.R
 import org.json.JSONObject
 import java.util.LinkedHashMap
+import java.util.Locale
 
 /** Base provider for all ExtensionBox launcher widgets. */
 abstract class ModuleWidgetProvider : AppWidgetProvider() {
@@ -273,6 +274,13 @@ private object WidgetRenderer {
             setViewVisibility(R.id.widgetDashboardIcon, if (compact) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardSecondary, if (compact) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.widgetDashboardPanel, if (dashboardVisual) View.VISIBLE else View.GONE)
+            setViewVisibility(
+                R.id.widgetAllInOnePanel,
+                if (visual && key == WidgetKeys.ALL_IN_ONE) View.VISIBLE else View.GONE
+            )
+            if (visual && key == WidgetKeys.ALL_IN_ONE) {
+                renderAllInOnePanel(this, context, compact)
+            }
             setTextViewText(R.id.widgetVisualPrimary, visualContent.primary)
             setTextViewText(R.id.widgetVisualSecondary, visualContent.secondary)
             setTextViewText(R.id.widgetVisualDetails, if (compact) "" else detailsFor(content.body))
@@ -284,7 +292,10 @@ private object WidgetRenderer {
             setViewVisibility(R.id.widgetVisualSecondary, if (compact) View.GONE else View.VISIBLE)
             if (compact) setViewVisibility(R.id.widgetVisualProgress, View.GONE)
             visualContent.progress?.let { setProgressBar(R.id.widgetVisualProgress, 100, it, false) }
-            setViewVisibility(R.id.widgetVisualPanel, if (visual && !dashboardVisual) View.VISIBLE else View.GONE)
+            setViewVisibility(
+                R.id.widgetVisualPanel,
+                if (visual && !dashboardVisual && key != WidgetKeys.ALL_IN_ONE) View.VISIBLE else View.GONE
+            )
             setViewVisibility(R.id.widgetBody, if (visual) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widgetRoot, openApp(context, key, widgetId))
             setOnClickPendingIntent(R.id.widgetModeToggle, toggleMode(context, provider, widgetId))
@@ -348,6 +359,71 @@ private object WidgetRenderer {
             else -> "#CDD6F4"
         }
     )
+
+    private fun renderAllInOnePanel(views: RemoteViews, context: Context, compact: Boolean) {
+        val battery = WidgetSnapshotStore.load(context, WidgetKeys.BATTERY)
+        val connection = WidgetSnapshotStore.load(context, WidgetKeys.CONNECTION)
+        val ram = WidgetSnapshotStore.load(context, WidgetKeys.RAM)
+        val storage = WidgetSnapshotStore.load(context, WidgetKeys.STORAGE)
+        val network = WidgetSnapshotStore.load(context, WidgetKeys.NETWORK)
+
+        val level = value(battery, "battery.level") ?: "—"
+        val batterySecondary = listOfNotNull(
+            value(battery, "battery.status"),
+            value(battery, "battery.temp")
+        ).joinToString(" · ").ifBlank { "Battery data unavailable" }
+        val connectionText = compactConnection(connection).ifBlank { "No connection data" }
+        val ramText = compactPair(
+            value(ram, "ram.used"), value(ram, "ram.total"), value(ram, "ram.percentage")
+        ).ifBlank { "No memory data" }
+        val storageText = value(storage, "storage.percentage")?.let { "$it used" }
+            ?: compactPair(value(storage, "storage.used"), value(storage, "storage.total"), null)
+                .ifBlank { "No storage data" }
+        val networkText = value(network, "net.download")?.let { "↓ $it" } ?: "No network data"
+        val batteryPercent = percent(level)
+
+        views.setImageViewResource(R.id.widgetAllBatteryIcon, R.drawable.ic_widget_battery)
+        views.setInt(R.id.widgetAllBatteryIcon, "setColorFilter", Color.parseColor("#00E676"))
+        views.setTextViewText(R.id.widgetAllBatteryPrimary, level)
+        views.setTextViewText(R.id.widgetAllBatterySecondary, batterySecondary)
+        views.setTextColor(R.id.widgetAllBatteryPrimary, Color.parseColor("#00E676"))
+        views.setTextViewText(R.id.widgetAllConnection, "CONNECTION · $connectionText")
+        views.setTextViewText(R.id.widgetAllRam, "MEMORY · $ramText")
+        views.setTextViewText(R.id.widgetAllStorage, "STORAGE · $storageText")
+        views.setTextViewText(R.id.widgetAllNetwork, "NETWORK · $networkText")
+
+        views.setViewVisibility(R.id.widgetAllBatteryIcon, if (compact) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widgetAllBatterySecondary, if (compact) View.GONE else View.VISIBLE)
+        views.setViewVisibility(
+            R.id.widgetAllBatteryProgress,
+            if (!compact && batteryPercent != null) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(R.id.widgetAllMetricsRowOne, if (compact) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widgetAllMetricsRowTwo, if (compact) View.GONE else View.VISIBLE)
+        batteryPercent?.let { views.setProgressBar(R.id.widgetAllBatteryProgress, 100, it, false) }
+    }
+
+    private fun compactPair(used: String?, total: String?, percentage: String?): String {
+        if (used == null) return ""
+        val usedParts = shortAmount(used)
+        val totalParts = total?.let(::shortAmount)
+        val value = if (totalParts == null || usedParts.second != totalParts.second) {
+            usedParts.first + usedParts.second
+        } else {
+            "${usedParts.first}/${totalParts.first}${usedParts.second}"
+        }
+        return listOfNotNull(value, percentage).joinToString(" · ")
+    }
+
+    private fun shortAmount(raw: String): Pair<String, String> {
+        val trimmed = raw.trim()
+        val match = Regex("^([0-9]+(?:\\.[0-9]+)?)(.*)$").find(trimmed) ?: return trimmed to ""
+        val number = match.groupValues[1].toDoubleOrNull() ?: return trimmed to ""
+        val unit = match.groupValues[2].trim().let { if (it.isBlank()) "" else " $it" }
+        val formatted = String.format(Locale.US, if (number >= 100) "%.1f" else "%.1f", number)
+            .trimEnd('0').trimEnd('.')
+        return formatted to unit
+    }
 
     private fun toggleMode(context: Context, provider: Class<out ModuleWidgetProvider>, widgetId: Int): PendingIntent {
         val intent = Intent(context, provider).apply {
