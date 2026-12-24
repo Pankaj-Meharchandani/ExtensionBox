@@ -411,68 +411,66 @@ class MonitorService : Service() {
 
         val isDismissible = Prefs.getBool(this, "notif_dismissible", false)
         val alive = getAliveModulesSorted()
-        val expandedContent = buildExpanded(alive)
-        val bigText = NotificationCompat.BigTextStyle().bigText(expandedContent)
-
-        // Collapse summary: show up to 3 non-battery modules to avoid duplication with title
-        val summary = alive.filter { it !is BatteryModule }.take(3).joinToString(" • ") { m -> m.compact() }
+        val lines = notificationLines(alive)
+        val summary = lines.take(3).joinToString(" • ")
+        val inbox = NotificationCompat.InboxStyle()
+            .setSummaryText(if (alive.isEmpty()) "No active extensions" else "${alive.size} active extensions")
+        lines.take(7).forEach { inbox.addLine(it) }
 
         return NotificationCompat.Builder(this, MONITOR_CH)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(buildTitle())
-            .setContentText(summary.ifEmpty { "Monitoring system performance" })
-            .setStyle(bigText)
+            .setContentText(summary.ifEmpty { "Monitoring is ready" })
+            .setSubText(if (alive.isEmpty()) "No active extensions" else "${alive.size} active extensions")
+            .setStyle(inbox)
             .setOngoing(!isDismissible)
             .setDeleteIntent(if (isDismissible) stopPi else null)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(openPi)
-            .addAction(0, "■ Stop", stopPi)
+            .addAction(R.drawable.ic_notif, "Stop monitoring", stopPi)
             .setShowWhen(false)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
     private fun buildTitle(): String {
-        if (!::modules.isInitialized) return "Extension Box"
+        if (!::modules.isInitialized) return "ExtensionBox"
         val contextAware = Prefs.getBool(this, "notif_context_aware", true)
         val batMod = modules.filterIsInstance<BatteryModule>().firstOrNull()
         if (batMod != null && batMod.alive()) {
             val lvl = batMod.getLevel()
-            return if (contextAware && lvl <= 15) "Extension Box • $lvl% Low" else "Extension Box • $lvl%"
+            return if (contextAware && lvl <= 15) "ExtensionBox • Battery low ($lvl%)" else "ExtensionBox • Monitoring"
         }
-        return "Extension Box • Active"
+        return "ExtensionBox • Monitoring"
+    }
+
+    private fun notificationLines(alive: List<Module>): List<String> = alive.mapNotNull { module ->
+        val summary = module.compact().replace(Regex("\\s+"), " ").trim()
+        if (summary.isBlank()) return@mapNotNull null
+        val label = when (module.key()) {
+            "battery" -> "Battery"
+            "connection" -> "Connection"
+            "network" -> "Network"
+            "screen_time" -> "Screen time"
+            "ram" -> "Memory"
+            "storage" -> "Storage"
+            "steps" -> "Steps"
+            "unlock" -> "Unlocks"
+            "uptime" -> "Uptime"
+            "sleep" -> "Sleep"
+            "thermal" -> "Thermals"
+            "cpu" -> "CPU"
+            "data" -> "Data"
+            else -> module.name()
+        }
+        "$label  $summary"
     }
 
     private fun buildExpanded(alive: List<Module>): String {
         if (!::modules.isInitialized) return "Starting..."
-        val layoutStyle = Prefs.getString(this, "notif_layout_style", "PUZZLE") ?: "PUZZLE"
-        
-        if (layoutStyle == "PUZZLE") {
-            return buildPuzzleLayout(alive)
-        }
-
-        if (alive.isEmpty()) return "Enable extensions to see stats"
-
-        return when (layoutStyle) {
-            "GRID" -> {
-                val lines = mutableListOf<String>()
-                for (i in alive.indices step 2) {
-                    val m1 = alive[i]
-                    val m2 = if (i + 1 < alive.size) alive[i + 1] else null
-                    if (m2 != null) {
-                        lines.add("${m1.name()}: ${m1.compact()} • ${m2.name()}: ${m2.compact()}")
-                    } else {
-                        lines.add("${m1.name()}: ${m1.compact()}")
-                    }
-                }
-                lines.joinToString("\n")
-            }
-            else -> { // LIST
-                alive.map { m -> "${m.name()}: ${m.compact()}" }.joinToString("\n")
-            }
-        }
+        return notificationLines(alive).joinToString("\n").ifBlank { "Enable extensions to see stats" }
     }
 
     private fun buildPuzzleLayout(alive: List<Module>): String {
