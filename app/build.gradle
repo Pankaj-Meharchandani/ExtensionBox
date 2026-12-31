@@ -21,6 +21,19 @@ android {
         }
     }
 
+
+    flavorDimensions 'distribution'
+    productFlavors {
+        github {
+            dimension 'distribution'
+            applicationId 'extension.box'
+        }
+        fdroid {
+            dimension 'distribution'
+            applicationId 'in.sionque.extensionbox'
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled true
