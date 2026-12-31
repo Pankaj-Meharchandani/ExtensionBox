@@ -12,12 +12,25 @@ android {
         applicationId "extension.box"
         minSdk 26
         targetSdk 36
-        versionCode 13
-        versionName "2.1"
+        versionCode 14
+        versionName "2.1.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary true
+        }
+    }
+
+
+    flavorDimensions 'distribution'
+    productFlavors {
+        github {
+            dimension 'distribution'
+            applicationId 'extension.box'
+        }
+        fdroid {
+            dimension 'distribution'
+            applicationId 'in.sionque.extensionbox'
         }
     }
 

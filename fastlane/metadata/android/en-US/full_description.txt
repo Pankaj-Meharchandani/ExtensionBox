@@ -1,0 +1,12 @@
+Extension Box is a modular system monitoring and device utility app for Android. Toggle telemetry extensions on or off, adjust refresh intervals and reorder dashboard cards to watch only what matters to you.
+
+Features:
+• Battery, CPU, RAM, storage, network, data usage and uptime monitoring
+• Screen time, sleep tracking, unlock counter and step counter
+• Connection monitor and network speed test
+• Privacy and permission auditing with camera/microphone access indicators
+• Safe system debloater with color-coded risk levels, using Shizuku or ADB
+• 14+ Material 3 home-screen widgets
+• Telemetry history with CSV export
+
+Free and open source under GPL-3.0. No ads, no accounts.

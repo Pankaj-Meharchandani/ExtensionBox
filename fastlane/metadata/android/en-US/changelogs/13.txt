@@ -1,0 +1,1 @@
+F-Droid release of Extension Box 2.1, with modular telemetry, debloater, privacy guard and widgets.
